@@ -2,13 +2,13 @@
 \label{sec:methodology}
 
 \subsection{Problem Formulation and Defect-Free Training Regime}
-Let $I \in \mathbb{R}^{H \times W \times C}$ denote an industrial surface inspection image with spatial height $H$, width $W$, and $C=3$ color channels. Under a strict defect-free training regime, the available training set consists exclusively of nominal, defect-free reference images:
+Let $I \in [0, 255]^{H \times W \times C}$ denote an 8-bit industrial surface inspection image with spatial height $H$, width $W$, and $C=3$ color channels. Under a strict defect-free training regime, the available training set consists exclusively of nominal, defect-free reference images:
 \begin{equation}
-\mathcal{D}_{\text{train}} = \{I_k \in \mathbb{R}^{H \times W \times C} \mid I_k \text{ is nominal}\}_{k=1}^{N_{\text{train}}}
+\mathcal{D}_{\text{train}} = \{I_k \in [0, 255]^{H \times W \times C} \mid I_k \text{ is nominal}\}_{k=1}^{N_{\text{train}}}
 \end{equation}
 The testing set $\mathcal{D}_{\text{test}} = \{(I_i, M_i^*)\}_{i=1}^{N_{\text{test}}}$ contains genuine defective and nominal production parts paired with pixel-precise binary ground-truth masks $M_i^* \in \{0, 1\}^{H \times W}$, where $M_i^*(x, y) = 1$ denotes anomalous material and $0$ represents nominal background.
 
-Following standard leak-free evaluation protocol, no image, bounding box, or defect morphology from $\mathcal{D}_{\text{test}}$ is observed during anomaly synthesis or model optimization. All synthetic defect variations are generated strictly from $\mathcal{D}_{\text{train}}$, following the inter-domain pipeline illustrated in Fig.~\ref{fig:pipeline_architecture}. Specifically, let $\mathcal{G}_{\text{spatial}}$ denote the spatial anomaly synthesizer producing a synthetic image--mask pair $(I_{\text{syn}}, M) = \mathcal{G}_{\text{spatial}}(I)$ from a nominal image $I \in \mathcal{D}_{\text{train}}$, and let $\mathcal{T}_{\text{freq}}$ denote the material-adaptive frequency-domain operator (2D-FFT notch filtering for periodic textures or 2D-DWT sub-band modulation for homogeneous objects). The inter-domain training sample is constructed as:
+Following standard leak-free evaluation protocol, no image, bounding box, or defect morphology from $\mathcal{D}_{\text{test}}$ is observed during anomaly synthesis or model optimization. All synthetic defect variations are generated strictly from $\mathcal{D}_{\text{train}}$, following the inter-domain pipeline illustrated in Fig.~\ref{fig:pipeline_architecture}. Specifically, let $\mathcal{G}_{\text{spatial}}$ denote the spatial anomaly synthesizer producing a synthetic image--mask pair $(I_{\text{syn}}, M) = \mathcal{G}_{\text{spatial}}(I)$ from a nominal image $I \in \mathcal{D}_{\text{train}}$, and let $\mathcal{T}_{\text{freq}}$ denote the material-adaptive frequency-domain operator. In our full material-adaptive configuration, periodic Texture substrates are routed to DRAEM Perlin synthesis with 2D-FFT notch filtering, while non-periodic rigid Objects are routed to foreground-clamped NSA Poisson synthesis with Haar 2D-DWT modulation. This routing is grounded in spectral physics: periodic textures concentrate background energy into discrete off-DC impulses that 2D-FFT notch filtering suppresses without distorting organic Perlin defects, whereas non-periodic rigid objects exhibit broadband edge spectra where uniform notch rejection induces ringing, making localized Haar 2D-DWT edge boosting paired with foreground-clamped Poisson cloning strictly more suitable. The inter-domain training sample is constructed as:
 \begin{equation}
 \label{eq:inter_domain}
 \tilde{I}_{\text{syn}} = \mathcal{T}_{\text{freq}}\!\left(I_{\text{syn}}\right), \quad \text{paired with mask } M \in \{0, 1\}^{H \times W}
@@ -18,85 +18,76 @@ Because $\mathcal{T}_{\text{freq}}$ in \eqref{eq:inter_domain} is strictly coord
 \subsection{Frequency-Domain Preprocessing}
 
 \subsubsection{Adaptive 2D-FFT Periodic Notch Filter}
-For structured surface textures (e.g., woven \texttt{carpet} or wire mesh \texttt{grid}), nominal spatial intensities exhibit strong 2D periodicity. To preserve chromatic fidelity and prevent color shifts, both frequency-domain operators convert the RGB input into YCrCb space and process exclusively the luminance channel $I_Y \in \mathbb{R}^{H \times W}$, retaining the original $C_r$ and $C_b$ chrominance channels unchanged. The 2D Discrete Fourier Transform maps spatial coordinates $(x, y)$ into the orthogonal frequency domain $(u, v)$ \cite{gonzalez2018digital}:
+For structured textures (e.g., woven \texttt{carpet} or wire-mesh \texttt{grid}), strong 2D periodicity dominates nominal spatial intensities. To prevent color shifts, both frequency operators convert RGB inputs to YCrCb and filter only the luminance channel $I_Y \in \mathbb{R}^{H \times W}$, leaving $C_r, C_b$ untouched. The 2D-DFT maps $I_Y$ to the frequency domain $(u, v)$~\cite{gonzalez2018digital}:
 \begin{equation}
 F_Y(u, v) = \sum_{x=0}^{H-1} \sum_{y=0}^{W-1} I_Y(x, y) e^{-j 2\pi \left(\frac{ux}{H} + \frac{vy}{W}\right)}
 \end{equation}
-Centering zero-frequency at $(u_0, v_0) = (H/2, W/2)$ yields the centered amplitude spectrum $|F_Y(u, v)|$. Periodic lattice components concentrate high spectral energy into sharp, symmetric impulses. Because the high-energy central DC impulse would skew standard mean and variance estimators, we detect periodic spectral peaks dynamically using an outlier-resistant median threshold outside the protected DC region:
+Centering zero-frequency at $(u_0, v_0) = (H/2, W/2)$ yields $|F_Y(u, v)|$, where periodic lattices form sharp symmetric impulses. To avoid skew from the high-energy DC center, we detect peaks via an outlier-resistant median threshold outside exclusion radius $r_{\text{inner}}$:
 \begin{align}
 \label{eq:fft_peaks}
 \mathcal{S}_{\text{peaks}} = \big\{ (u, v) \mid &|F_Y(u, v)| > \tau_{\text{peak}} \cdot \operatorname{median}(|F_Y|), \notag \\
 &d(u, v) > r_{\text{inner}} \big\}
 \end{align}
-where $d(u, v) = \sqrt{(u - u_0)^2 + (v - v_0)^2}$ protects the central DC illumination region with exclusion radius $r_{\text{inner}}$, $\operatorname{median}(|F_Y|)$ is the global median of the centered amplitude spectrum, and $\tau_{\text{peak}} > 0$ is the peak sensitivity multiplier. To prevent over-filtering, $\mathcal{S}_{\text{peaks}}$ is capped at the top $N_{\max}$ strongest impulses sorted by magnitude.
-
-Around each identified spectral peak pair $(u_k, v_k) \in \mathcal{S}_{\text{peaks}}$ with $k = 1, \dots, K$ (where $K = |\mathcal{S}_{\text{peaks}}| / 2$ denotes the number of conjugate-symmetric peak pairs), we construct an adaptive multi-notch Gaussian reject transfer function:
+where $d(u, v) = \sqrt{(u - u_0)^2 + (v - v_0)^2}$, $\tau_{\text{peak}} > 0$ sets peak sensitivity, and $\mathcal{S}_{\text{peaks}}$ is capped at the top $N_{\max}$ impulses. Around each conjugate-symmetric pair $(u_k, v_k) \in \mathcal{S}_{\text{peaks}}$ ($k = 1, \dots, K$, $K = |\mathcal{S}_{\text{peaks}}|/2$), we apply a multi-notch Gaussian reject filter with radius $r_0 > 0$:
 \begin{equation}
 \label{eq:notch}
 H_{\text{notch}}(u, v) = \prod_{k=1}^K \left[ 1 - \exp\left( -\frac{D_k(u, v) D_{-k}(u, v)}{2 r_0^2} \right) \right]
 \end{equation}
-where $D_k(u, v) = \sqrt{(u - u_k)^2 + (v - v_k)^2}$, $D_{-k}(u, v) = \sqrt{(u - (2u_0 - u_k))^2 + (v - (2v_0 - v_k))^2}$ denotes the conjugate-symmetric impulse across the DC center, and $r_0 > 0$ defines the notch rejection radius. Multiplying the shifted complex spectrum by $H_{\text{notch}}(u, v)$ in \eqref{eq:notch}, executing the 2D Inverse Fast Fourier Transform (2D-IFFT), and recombining the filtered luminance with the original $C_r, C_b$ channels selectively attenuates periodic structural lattice energy while preserving non-periodic micro-cracks and fiber tears.
+where $D_k(u, v) = \sqrt{(u - u_k)^2 + (v - v_k)^2}$ and $D_{-k}(u, v) = \sqrt{(u - (2u_0 - u_k))^2 + (v - (2v_0 - v_k))^2}$. Multiplying the shifted spectrum by \eqref{eq:notch}, inverting via 2D-IFFT, taking $\operatorname{Re}(\cdot)$ with clipping to $[0, 255]$, and recombining with $C_r, C_b$ suppresses periodic lattices while preserving non-periodic micro-cracks.
 
 \subsubsection{2D-DWT Wavelet Sub-Band Modulation}
-To amplify subtle edge anomalies on homogeneous materials (e.g., glass \texttt{bottle} contours or metallic \texttt{screw} threads) and build resilience against optical defocus blur, we apply a 2D Discrete Wavelet Transform using orthogonal Haar basis filters to the luminance channel $I_Y$ \cite{mallat2008wavelet}:
+To amplify subtle edge flaws on rigid objects (\texttt{bottle}, \texttt{screw}) and resist optical defocus, we apply a Haar 2D-DWT to $I_Y$~\cite{mallat2008wavelet}, decomposing it into four half-resolution sub-bands in $\mathbb{R}^{\lceil H/2 \rceil \times \lceil W/2 \rceil}$:
 \begin{equation}
 I_Y(x, y) \xrightarrow{\text{2D-DWT}} \{I_{LL}, I_{LH}, I_{HL}, I_{HH}\}
 \end{equation}
-where $I_{LL}$ preserves the macroscopic low-frequency approximation, while $I_{LH}, I_{HL}, I_{HH}$ capture horizontal, vertical, and diagonal high-frequency gradient sub-bands. We modulate sub-band energy by attenuating background low frequencies ($0 < \alpha < 1$) while boosting high-frequency boundary gradients ($\gamma > 1$) independently across all directional detail sub-bands:
+attenuating low-frequency approximation $I_{LL}$ ($0 < \alpha < 1$) while boosting directional high-frequency detail sub-bands ($\gamma > 1$):
 \begin{align}
 \tilde{I}_{LL} &= \alpha \cdot I_{LL} \\
 \tilde{I}_{\theta} &= \gamma \cdot I_{\theta}, \quad \forall \theta \in \{LH, HL, HH\} \label{eq:dwt_mod}
 \end{align}
-Applying the 2D Inverse Discrete Wavelet Transform (2D-IDWT) to \eqref{eq:dwt_mod} and converting back to RGB yields the reconstructed spatial image $\tilde{I}$, exhibiting sharpened defect boundaries while mitigating low-frequency optical defocus smear.
+Inverting \eqref{eq:dwt_mod} via 2D-IDWT, clipping to $[0, 255]$, recombining with $C_r, C_b$, and converting back to RGB yields $\tilde{I}$ with sharpened defect contours against low-pass blur.
 
 \subsubsection{Coordinate-Preserving Spatial Invariance}
-A critical requirement for frequency-domain preprocessing in pixel-level segmentation pipelines is coordinate-preserving spatial invariance: the transformation must not introduce phase drift or geometric warping that misaligns spatial ground-truth masks. Because both the 2D-DFT with zero-phase symmetric notch transfer functions ($H_{\text{notch}}(u, v) \in \mathbb{R}_{\ge 0}$) and the orthogonal Haar 2D-DWT are invertible linear transforms, their unfiltered identity roundtrip $\mathcal{T}^{-1}(\mathcal{T}(I))$ theoretically satisfies $\mathcal{T}^{-1}(\mathcal{T}(I)) = I$ up to floating-point rounding and 8-bit quantization precision, guaranteeing zero spatial coordinate shift. Quantitative verification of this numerical integrity across the full benchmark is presented in Section~\ref{sec:experiments}.
+Because zero-phase symmetric notch filtering ($H_{\text{notch}} \in \mathbb{R}_{\ge 0}$) and orthogonal Haar 2D-DWT are invertible linear transforms, their unfiltered linear transform $\mathcal{T}$ satisfies the identity roundtrip $\mathcal{T}^{-1}(\mathcal{T}(I)) = I$ up to 8-bit quantization, guaranteeing zero geometric drift of ground-truth masks (verified in Section~\ref{sec:experiments}).
 
 \subsection{Spatial Anomaly Synthesis}
 
 \subsubsection{Rigid and Scar CutPaste}
-We implement CutPaste with two distinct regimes \cite{li2021cutpaste}:
-\begin{itemize}
-    \item \textbf{Normal CutPaste:} Samples a rectangular bounding patch $P$ with bounded area ratio $a$ and aspect ratio $r_{\text{aspect}}$, rotates $P$ by a random angle $\phi$, and pastes it onto a randomly selected target coordinate.
-    \item \textbf{Scar CutPaste:} Samples narrow linear strips with small aspect ratio $r_{\text{aspect}} \ll 1$ to simulate fine metallic scratches.
-\end{itemize}
+Following CutPaste~\cite{li2021cutpaste}, we synthesize either rotated rectangular patches (area ratio $a$, aspect ratio $r_{\text{aspect}}$, angle $\phi$) or narrow linear scars ($r_{\text{aspect}} \ll 1$) pasted onto random target locations to simulate scratches and debris.
 
 \subsubsection{DRAEM Multi-Octave Perlin Noise for Arbitrary Dimensions}
-DRAEM constructs naturalistic organic anomalies by thresholding multi-octave gradient noise \cite{zavrtanik2021draem, perlin1985image}. Standard implementations divide images into octaves assuming power-of-two dimensions ($2^m$). When applied to real industrial images with non-power-of-two dimensions (e.g., $900 \times 900$ or $840 \times 840$), grid stride division produces fractional residues, causing array dimension broadcasting failures.
-
-We resolve this limitation by generating the multi-scale Perlin noise field $\mathcal{N}$ over $L$ octaves on a fixed power-of-two canonical grid $\Omega_0 \in \mathbb{R}^{S_0 \times S_0}$ with continuous spatial coordinates $(s, t)$. Let $g_i(s, t)$ represent the $i$-th noise octave computed via smooth cubic interpolation:
+DRAEM constructs naturalistic organic anomalies by thresholding multi-octave gradient noise~\cite{zavrtanik2021draem, perlin1985image}. Standard implementations assume power-of-two dimensions ($2^m$), causing broadcast failures on industrial resolutions such as $900 \times 900$ or $840 \times 840$. We resolve this by generating the $L$-octave Perlin field $\mathcal{N}$ on a canonical power-of-two grid $\Omega_0 \in \mathbb{R}^{S_0 \times S_0}$:
 \begin{equation}
 \mathcal{N}(s, t) = \sum_{i=1}^L \frac{1}{2^i} g_i(2^i s, 2^i t), \quad (s, t) \in [0, S_0]^2
 \end{equation}
-We then map the scalar field to the arbitrary target spatial dimension $(H, W)$ via continuous bilinear interpolation:
+where $g_i(\cdot)$ denotes the $i$-th gradient-noise octave, and mapping $\mathcal{N}$ to any target resolution $(H, W)$ via bilinear interpolation:
 \begin{equation}
 \mathcal{M}_{\text{perlin}}(x, y) = \mathcal{B}_{\text{linear}}\left(\mathcal{N}, \frac{S_0}{H} x, \frac{S_0}{W} y\right)
 \end{equation}
-Thresholding $\mathcal{M}_{\text{perlin}} > \tau_{\text{perlin}}$ yields smooth, seamless binary anomaly masks for any input resolution.
+Thresholding $\mathcal{M}_{\text{perlin}} > \tau_{\text{perlin}}$ yields a binary mask $M \in \{0, 1\}^{H \times W}$, within which an anomalous texture $I_{\text{anom}}$ is alpha-blended via $I_{\text{syn}} = (1 - \beta M) \odot I + \beta M \odot I_{\text{anom}}$ ($\beta \in [0.2, 0.8]$) for arbitrary resolutions.
 
 \subsubsection{Poisson Seamless Cloning (NSA) with Foreground Clamping}
-To eliminate unrealistic boundary artifacts, Natural Synthetic Anomalies (NSA) \cite{schluter2022natural} solves Poisson's partial differential equation with Dirichlet boundary conditions \cite{perez2003poisson}:
+To eliminate seam artifacts, NSA~\cite{schluter2022natural} solves Poisson's partial differential equation with Dirichlet boundaries~\cite{perez2003poisson}:
 \begin{equation}
 \Delta f = \operatorname{div} \mathbf{v} \quad \text{over } \Omega, \quad \text{with } f|_{\partial \Omega} = I_{\text{target}}|_{\partial \Omega}
 \end{equation}
-where $\Delta = \frac{\partial^2}{\partial x^2} + \frac{\partial^2}{\partial y^2}$ is the Laplacian operator, $\mathbf{v} = \nabla I_{\text{source}}$ is the guidance vector field, $\Omega$ is the synthetic defect region, and $\partial \Omega$ denotes its boundary. To prevent synthetic anomalies from appearing on non-object background regions for object categories (\texttt{screw}, \texttt{pill}, \texttt{bottle}), we integrate automated Otsu foreground thresholding \cite{otsu1979threshold}, restricting defect placement strictly to the physical product envelope.
+where $f$ is the blended image, $\Delta$ is the Laplacian, $\mathbf{v} = \nabla I_{\text{source}}$ is the source gradient field, and $\partial\Omega$ is the boundary of defect region $\Omega$ pasted onto $I_{\text{target}}$. For rigid objects (\texttt{screw}, \texttt{pill}, \texttt{bottle}), we extract the product silhouette $\Omega_{\text{fg}}$ via grayscale Otsu thresholding~\cite{otsu1979threshold} and enforce $\Omega \subseteq \Omega_{\text{fg}}$ to prevent background leakage.
 
 \subsection{False-Alarm Suppression via Negative Invariant}
-A severe failure mode in self-supervised anomaly models is high false alarm rate ($\text{FAR}$): networks trained purely on synthesized defective scenes learn to over-predict anomalies on normal textures. To enforce robustness without inducing train--test spectral domain mismatch, we reserve a fixed fraction $\rho_{\text{neg}} \in (0, 1)$ of each training mini-batch $\mathcal{B}$ for defect-free negative samples that bypass $\mathcal{G}_{\text{spatial}}$ yet still undergo the identical frequency preprocessing operator $\tilde{I}_{\text{clean}} = \mathcal{T}_{\text{freq}}(I)$ paired with empty polygon annotations:
+Networks trained solely on synthetic defects over-predict anomalies on nominal grain. To suppress false alarms without train--test spectral mismatch, we reserve a fixed fraction $\rho_{\text{neg}} \in (0, 1)$ of each mini-batch $\mathcal{B}$ for clean nominal images that bypass $\mathcal{G}_{\text{spatial}}$ yet pass through the same $\tilde{I}_{\text{clean}} = \mathcal{T}_{\text{freq}}(I)$ with empty polygon targets:
 \begin{equation}
 \label{eq:neg_batch}
 \mathcal{B} = \mathcal{B}_{\text{syn}} \cup \mathcal{B}_{\text{clean}}, \quad \text{s.t.} \quad \frac{|\mathcal{B}_{\text{clean}}|}{|\mathcal{B}|} = \rho_{\text{neg}}
 \end{equation}
-This guarantees spectral consistency across $\mathcal{B}_{\text{syn}}$, $\mathcal{B}_{\text{clean}}$, and $\mathcal{D}_{\text{test}}$, while forcing the network's loss function to penalize any positive prediction on nominal surfaces.
 
 \subsection{Polygonal Vectorization and Segmentation Optimization}
-Deep instance segmentation backbones require normalized polygonal vector annotations rather than raw raster masks. For each generated binary mask $M \in \{0, 1\}^{H \times W}$, we extract external topological boundary contours $\mathcal{C} = \{p_1, p_2, \dots, p_{N_v}\}$ with $N_v$ vertices using the Suzuki-Abe border following algorithm \cite{suzuki1985topological}. Contours are simplified using the Ramer-Douglas-Peucker (RDP) algorithm \cite{douglas1973algorithms} with perimeter-proportional tolerance $\epsilon = \eta \cdot \oint_{\mathcal{C}} d\ell$ ($\eta \ll 1$, where $d\ell$ denotes differential arc length), bounding vertex counts while preserving sharp corner fidelity:
+From each binary mask $M \in \{0, 1\}^{H \times W}$, we extract external contours $\mathcal{C} = \{p_1, \dots, p_{N_v}\}$ via Suzuki-Abe border following~\cite{suzuki1985topological} and simplify vertices with Ramer-Douglas-Peucker (RDP)~\cite{douglas1973algorithms} under perimeter tolerance $\epsilon = \eta \cdot \oint_{\mathcal{C}} d\ell$:
 \begin{equation}
 \max_{p \in \mathcal{C}} \operatorname{dist}(p, \overline{p_i p_j}) \le \epsilon
 \end{equation}
-Normalized vertex coordinates $(x/W, y/H) \in [0.0, 1.0]$ are formatted into standard YOLOv11-seg target structures \cite{ultralytics2024yolo11}. The single-stage segmentation network is optimized end-to-end under the weighted composite multi-task objective:
+where $\overline{p_i p_j}$ denotes the chord between retained contour endpoints. Normalized polygons $(x/W, y/H)$ train YOLOv11-seg~\cite{ultralytics2024yolo11} under its composite multi-task loss balancing box, classification, mask, and distribution focal terms:
 \begin{equation}
 \label{eq:yolo_loss}
 \mathcal{L} = \lambda_{\text{box}}\mathcal{L}_{\text{box}} + \lambda_{\text{cls}}\mathcal{L}_{\text{cls}} + \lambda_{\text{mask}}\mathcal{L}_{\text{mask}} + \lambda_{\text{dfl}}\mathcal{L}_{\text{dfl}}
 \end{equation}
-where $\lambda_{\text{box}}, \lambda_{\text{cls}}, \lambda_{\text{mask}}, \lambda_{\text{dfl}} > 0$ balance bounding-box regression ($\mathcal{L}_{\text{box}}$), defect classification ($\mathcal{L}_{\text{cls}}$), prototype-based pixel mask segmentation ($\mathcal{L}_{\text{mask}}$), and distribution focal loss ($\mathcal{L}_{\text{dfl}}$). For every frequency-processed nominal sample in $\mathcal{B}_{\text{clean}}$ from \eqref{eq:neg_batch} carrying an empty polygon annotation, $\mathcal{L}_{\text{cls}}$ in \eqref{eq:yolo_loss} directly penalizes any positive confidence prediction on normal surface textures, mathematically enforcing false-alarm suppression during optimization. Exact hyperparameter values used in our experiments are detailed in Section~\ref{sec:experiments}.
+Crucially, for every frequency-processed nominal sample in $\mathcal{B}_{\text{clean}}$ from \eqref{eq:neg_batch} carrying an empty label, $\mathcal{L}_{\text{cls}}$ in \eqref{eq:yolo_loss} directly penalizes positive activations on defect-free textures, mathematically enforcing false-alarm suppression. Hyperparameters are detailed in Section~\ref{sec:experiments}.

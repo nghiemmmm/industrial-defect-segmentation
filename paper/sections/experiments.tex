@@ -2,22 +2,22 @@
 \label{sec:experiments}
 
 \subsection{Dataset and Benchmark Setup}
-We conduct extensive experiments on the MVTec Anomaly Detection benchmark \cite{bergmann2019mvtec}, focusing on six representative surface and object categories comprising 2,292 unique high-resolution RGB inspection images (1,570 nominal \texttt{train/good} images and 722 \texttt{test} images containing 553 defective and 169 nominal parts) paired with 553 pixel-level ground-truth masks (2,845 PNG files in total):
+We evaluate on MVTec AD~\cite{bergmann2019mvtec} across six stratified categories (spanning $800$--$1024\text{ px}$, periodic/stochastic textures, and metallic/glass/pharmaceutical objects to enable controlled 9-run $\times$ 100-epoch ablations), totaling 2,292 unique RGB images (1,570 nominal \texttt{train/good} and 722 \texttt{test}: 553 defective with pixel ground-truth masks, 169 nominal):
 \begin{itemize}
-    \item \textbf{Texture Surfaces (3 categories):} periodic \texttt{grid} ($1024\times 1024$; 264 train, 78 test: 57 defect / 21 good), periodic \texttt{carpet} ($1024\times 1024$; 280 train, 117 test: 89 defect / 28 good), and stochastic \texttt{tile} ($840\times 840$; 230 train, 117 test: 84 defect / 33 good).
-    \item \textbf{Non-Periodic Rigid Objects (3 categories):} \texttt{screw} ($1024\times 1024$; 320 train, 160 test: 119 defect / 41 good), \texttt{pill} ($800\times 800$; 267 train, 167 test: 141 defect / 26 good), and \texttt{bottle} ($900\times 900$; 209 train, 83 test: 63 defect / 20 good).
+    \item \textbf{Textures (3):} \texttt{grid} ($1024^2$; 264 train / 57 def / 21 good), \texttt{carpet} ($1024^2$; 280 / 89 / 28), and \texttt{tile} ($840^2$; 230 / 84 / 33).
+    \item \textbf{Rigid Objects (3):} \texttt{screw} ($1024^2$; 320 / 119 / 41), \texttt{pill} ($800^2$; 267 / 141 / 26), and \texttt{bottle} ($900^2$; 209 / 63 / 20).
 \end{itemize}
-Under our strict defect-free training regime, both the training and validation splits are partitioned exclusively from the 1,570 nominal (\texttt{train/good}) images, while all 722 test images (553 real defective images with ground-truth masks and 169 nominal \texttt{test/good} parts) remain completely isolated until final evaluation. Separately, to establish a supervised upper-bound (oracle) reference and quantify baseline false alarm behavior, we evaluate supervised reference models across all 15 MVTec AD categories and 467 nominal test images.
+Under our strict defect-free training regime, train/validation splits use only the 1,570 \texttt{train/good} images, keeping all 722 test images isolated until final evaluation. Separately, supervised oracle baselines are evaluated across all 15 categories (467 nominal test images) to establish upper-bound accuracy and baseline FAR scaling.
 
 \subsection{Experimental Models and Implementation Details}
-All preprocessing and unit-test verification runs on Python 3.11, OpenCV 4.10, and PyWavelets 1.8.0, while deep segmentation training runs on PyTorch 2.4 and Ultralytics YOLOv11-seg \cite{ultralytics2024yolo11} on NVIDIA CUDA GPUs with automatic mixed precision (AMP) and mosaic disablement during the final 10 epochs. Our training pipeline extends the open-source industrial defect segmentation codebase \cite{kudupudi2025industrial} by integrating frequency-domain filtering, arbitrary-resolution spatial anomaly synthesis, negative-sample balancing, and MVTec-AD-C evaluation.
+All preprocessing and unit-test verification runs on Python 3.11, OpenCV 4.10, and PyWavelets 1.8.0, while deep segmentation training runs on PyTorch 2.4 and Ultralytics YOLOv11-seg~\cite{ultralytics2024yolo11} on NVIDIA CUDA GPUs with automatic mixed precision and mosaic disablement during the final 10 epochs. Our training pipeline extends the open-source industrial defect segmentation codebase~\cite{kudupudi2025industrial} by integrating frequency-domain filtering, arbitrary-resolution spatial anomaly synthesis, negative-sample balancing, and MVTec-AD-C evaluation.
 
-We adopt the single-stage, anchor-free YOLOv11-seg architecture, which couples a C3k2/C2PSA multi-scale feature pyramid with a prototype-based instance mask head (\texttt{mask\_ratio} $= 4$, overlapping mask decoding). To characterize the accuracy--latency--FAR trade-off, we evaluate two capacity--resolution configurations initialized from COCO-pretrained weights \cite{lin2014microsoft}:
+We adopt the single-stage, anchor-free YOLOv11-seg architecture, which couples a C3k2/C2PSA multi-scale feature pyramid with a prototype-based instance mask head (\texttt{mask\_ratio} $= 4$, overlapping mask decoding). To characterize the accuracy--latency--FAR trade-off, we evaluate two capacity--resolution configurations initialized from COCO-pretrained weights~\cite{lin2014microsoft}:
 \begin{itemize}
     \item \textbf{YOLOv11l-seg ($640\times 640$):} Standardized backbone for the 9-experiment defect-free ablation matrix (\texttt{EXP-00}--\texttt{EXP-08}), trained for 100 epochs with batch size 16, AdamW ($\text{lr}_0 = 1\times 10^{-3}$, cosine LR schedule, weight decay $5\times 10^{-4}$), 3-epoch warmup, and deterministic random seed $42$ (alongside the supervised oracle reference).
     \item \textbf{YOLOv11x-seg ($1024\times 1024$, tuned):} High-capacity, native-resolution supervised oracle reference trained for 150 epochs with batch size 8, weight decay $1\times 10^{-3}$, and tuned momentum $0.926$ to probe fine-texture boundary sensitivity on periodic substrates (\texttt{grid}, \texttt{carpet}) and quantify false-alarm scaling at higher spatial resolution.
 \end{itemize}
-For runtime efficiency verification (Section~\ref{subsec:efficiency}), the trained segmentation model is exported to ONNX and profiled using half-precision (FP16) TensorRT inference.
+For runtime efficiency verification (Section~\ref{subsec:efficiency}), the trained segmentation model is exported to ONNX and profiled using half-precision (FP16) TensorRT (TRT) inference.
 
 \textbf{Hyperparameter Settings:} Unless otherwise stated, algorithm parameters are fixed as follows:
 \begin{itemize}
@@ -29,7 +29,7 @@ For runtime efficiency verification (Section~\ref{subsec:efficiency}), the train
 \subsection{Dual-Domain Evaluation Metrics}
 To bridge instance segmentation with industrial anomaly localization, we implement a dual-domain evaluation engine:
 \begin{enumerate}
-    \item \textbf{Instance Segmentation Metrics:} COCO-style Mask Mean Average Precision at IoU threshold $0.50$ ($\text{mAP@50(M)}$) and averaged over thresholds $0.50:0.95$ ($\text{mAP@50-95(M)}$) \cite{lin2014microsoft}, together with binary Mask Intersection-over-Union $\text{IoU}(\hat{M}, M^*) = |\hat{M} \cap M^*| / |\hat{M} \cup M^*|$ evaluated over defective samples ($|M^*| > 0$).
+    \item \textbf{Instance Segmentation Metrics:} COCO-style Mask Mean Average Precision at IoU threshold $0.50$ ($\text{Mask mAP@50}$) and averaged over thresholds $0.50:0.95$ ($\text{Mask mAP@50-95}$)~\cite{lin2014microsoft}, together with binary Mask Intersection-over-Union $\text{IoU}(\hat{M}, M^*) = |\hat{M} \cap M^*| / |\hat{M} \cup M^*|$ evaluated over defective samples ($|M^*| > 0$).
     \item \textbf{Continuous Pixel/Image Anomaly Metrics:} Predicted instance polygons $\{\mathcal{P}_i\}$ with confidence scores $q_i \in [0, 1]$ are rasterized into a continuous 2D anomaly probability map $A(x, y) \in [0, 1]$ via pixel-wise maximization:
     \begin{equation}
     \label{eq:anom_map}
@@ -44,7 +44,7 @@ To bridge instance segmentation with industrial anomaly localization, we impleme
 \end{enumerate}
 
 \subsection{Frequency Roundtrip Numerical Integrity Verification}
-To quantitatively verify the coordinate-preserving property established in Section~\ref{sec:methodology}, we execute an identity roundtrip reconstruction test ($\mathcal{T}^{-1}(\mathcal{T}(I))$ without spectral filtering) across all 2,292 unique RGB MVTec AD images in our six focus categories. As reported in Table~\ref{tab:reconstruction_metrics}, 2D-FFT achieves a mean Peak Signal-to-Noise Ratio of $\text{PSNR} = 52.65\text{ dB}$ and Structural Similarity Index of $\text{SSIM} = 0.9968$ \cite{wang2004image}, with Mean Absolute Error $\text{MAE} = 0.3980$ intensity levels (on an 8-bit $0$--$255$ scale). The Haar 2D-DWT luminance roundtrip achieves $\text{PSNR} = 49.71\text{ dB}$, $\text{SSIM} = 0.9963$, and $\text{MAE} = 0.6187$ (with sub-level residuals arising strictly from 8-bit RGB--YCrCb quantization), confirming near-lossless numerical fidelity ($>40\text{ dB}$) and zero geometric distortion of segmentation masks.
+We verify coordinate preservation via unfiltered identity roundtrips ($\mathcal{T}^{-1}(\mathcal{T}(I))$) across all 2,292 unique MVTec AD RGB images. As summarized in Table~\ref{tab:reconstruction_metrics}, both 2D-FFT and Haar 2D-DWT exceed $49.7\text{ dB}$ mean PSNR and $0.996$ SSIM~\cite{wang2004image} with sub-level 8-bit MAE ($<0.62$), confirming near-lossless fidelity ($>40\text{ dB}$) and zero geometric distortion of polygon masks.
 
 \begin{table}[t]
 \centering
@@ -64,7 +64,7 @@ To quantitatively verify the coordinate-preserving property established in Secti
 \end{table}
 
 \subsection{Supervised Upper-Bound Reference (Oracle) and FAR Analysis}
-To establish an empirical upper bound on achievable polygonal segmentation accuracy and quantify false alarm scaling at high resolution, Table~\ref{tab:per_category_real} reports the performance of two \textit{supervised} YOLOv11-seg oracle models (\texttt{yolo11l-seg@640} and \texttt{yolo11x-seg@1024}, trained with real labeled defects from \cite{kudupudi2025industrial})---distinct from our defect-free training experiments in Table~\ref{tab:ablation_results}. Across our six focus categories, \texttt{yolo11l-seg@640} reaches a mean Mask AP@50 of $0.854$ (peaking at $0.995$ on \texttt{tile} and $0.967$ on \texttt{bottle}), while \texttt{yolo11x-seg@1024} reaches $0.873$. Higher spatial resolution yields pronounced gains on fine periodic textures---\texttt{carpet} rises from $0.776$ to $0.865$ ($+0.089$) and \texttt{grid} from $0.825$ to $0.870$ ($+0.045$)---confirming the sensitivity of periodic lattices to high-frequency detail. Conversely, on the 467 nominal test images across all 15 categories, \texttt{yolo11x-seg@1024} exhibits an elevated $\text{FAR@0.25}$ of $8.78\%$ (nearly double the $4.50\%$ recorded by \texttt{yolo11l-seg@640}), experimentally demonstrating the false-alarm trade-off that motivates our negative-sample invariant ($\rho_{\text{neg}} = 0.15$). Because \texttt{yolo11l-seg@640} delivers higher 6-category $\text{AP@50-95}$ ($0.524$ vs.\ $0.520$) at nearly half the nominal false alarm rate, we standardize all controlled defect-free ablations in Table~\ref{tab:ablation_results} on this configuration.
+Table~\ref{tab:per_category_real} establishes an empirical upper bound using two \textit{supervised} YOLOv11-seg oracle models trained on real defects~\cite{kudupudi2025industrial}---distinct from our defect-free runs in Table~\ref{tab:ablation_results}. Scaling from \texttt{YOLOv11l-seg@640} to \texttt{YOLOv11x-seg@1024} lifts 6-category Mask AP@50 from $0.854$ to $0.873$, with the largest gains on periodic textures (\texttt{carpet} $+0.089$, \texttt{grid} $+0.045$). However, higher resolution nearly doubles nominal $\text{FAR@0.25}$ across the full 15-category MVTec AD nominal test split (467 good parts, versus 169 in our 6-category subset; $4.50\% \to 8.78\%$), experimentally motivating our negative-sample invariant ($\rho_{\text{neg}} = 0.15$). Because \texttt{YOLOv11l-seg@640} delivers higher 6-category $\text{AP@50-95}$ ($0.524$ vs.\ $0.520$) at nearly half the FAR, we standardize all defect-free ablations on this backbone.
 
 \begin{table}[t]
 \centering
@@ -90,7 +90,7 @@ To establish an empirical upper bound on achievable polygonal segmentation accur
 \textbf{FAR@0.25} $\downarrow$ & \multicolumn{2}{c}{$\mathbf{4.50\%}$} & \multicolumn{2}{c}{$8.78\%$} \\
 \textbf{FAR@0.50} $\downarrow$ & \multicolumn{2}{c}{$\mathbf{2.14\%}$} & \multicolumn{2}{c}{$2.36\%$} \\
 \bottomrule
-\multicolumn{5}{p{0.94\columnwidth}}{\footnotesize Best per-row values in \textbf{bold}. Supervised oracle checkpoints trained with real defects \cite{kudupudi2025industrial}; FAR measured on all 467 nominal test images across 15 categories.}
+\multicolumn{5}{p{0.94\columnwidth}}{\footnotesize Best per-row values in \textbf{bold}. Supervised oracle checkpoints trained with real defects~\cite{kudupudi2025industrial}; FAR measured on all 467 nominal test images across 15 categories.}
 \end{tabular}
 \end{table}
 
@@ -98,10 +98,17 @@ To establish an empirical upper bound on achievable polygonal segmentation accur
 Because YOLOv11-seg requires positive polygon supervision during training, every defect-free configuration pairs a spatial anomaly synthesizer with optional frequency preprocessing and negative-sample balancing. Table~\ref{tab:ablation_results} reports the completed 9-configuration controlled ablation matrix (\texttt{EXP-00}--\texttt{EXP-08}) under the strict defect-free training regime, yielding four key findings:
 \begin{enumerate}
     \item \textbf{Negative-Sample Preservation ($\rho_{\text{neg}} = 0.15$):} Introducing clean nominal negatives (\texttt{EXP-00} $\to$ \texttt{EXP-01}) reduces overall $\text{FAR@0.25}$ ($5.92\% \to 5.64\%$) and halves false alarms on periodic \texttt{grid} ($19.05\% \to 9.52\%$).
-    \item \textbf{Spatial Synthesizer Complementarity (Texture vs.\ Object):} Rectangular CutPaste (\texttt{EXP-00}/\texttt{01}) suffers a severe synthetic-to-real domain gap ($\text{mAP@50} \le 0.0005$). Canonical-grid DRAEM Perlin (\texttt{EXP-02}) excels on \textit{Texture} surfaces ($\text{mAP@50} = 0.2749$, peaking at $0.5148$ on \texttt{carpet}; $\text{Px-AUROC} = 76.40\%$) but degrades on rigid \textit{Objects} ($\text{mAP@50} = 0.0216$, $\text{Im-AUROC} = 48.69\%$). Conversely, foreground-clamped NSA Poisson (\texttt{EXP-03}) outperforms DRAEM on rigid \textit{Objects} ($\text{mAP@50} = 0.0341$, $\text{Im-AUROC} = 67.00\%$, \texttt{screw} $0.0718$ vs.\ $0.0131$) while keeping low $\text{FAR@0.25}$ ($3.53\%$).
-    \item \textbf{Frequency-Domain Operators:} Adding 2D-FFT notch filtering to CutPaste (\texttt{EXP-04}) achieves the lowest overall false alarm rate ($\text{FAR@0.25} = 2.73\%$, $\text{FAR@0.50} = 0.00\%$) and raises \texttt{mAP@50} by $8.3\times$ over \texttt{EXP-01}. Pairing Haar 2D-DWT with NSA (\texttt{EXP-07}) boosts Pixel-AUROC ($61.48\% \to 65.04\%$) and Image-AUROC ($71.08\% \to 75.61\%$) while reaching $0.00\%$ Texture $\text{FAR@0.25}$. Applying uniform 2D-FFT to DRAEM (\texttt{EXP-06}) achieves $0.00\%$ Texture $\text{FAR@0.50}$ and lifts \texttt{grid} Image-AUROC ($61.15\% \to 70.68\%$), but harms non-periodic \texttt{screw} ($\text{FAR@0.25}$ rises to $19.51\%$), confirming the need for material-specific routing.
-    \item \textbf{Material-Adaptive Full System (\texttt{EXP-08}):} Routing Texture substrates to DRAEM+2D-FFT and rigid Objects to NSA+2D-DWT achieves the highest overall accuracy across every localization metric: $\text{Mask mAP@50} = \mathbf{0.1543}$ ($308\times$ \texttt{EXP-00}), $\text{mAP@50-95} = \mathbf{0.0638}$, $\text{Pixel-AUROC} = \mathbf{73.44\%}$ (Texture $78.05\%$, Object $68.83\%$), and $\text{Image-AUROC} = \mathbf{76.72\%}$ (peaking at $98.49\%$ with $0.00\%$ FAR on \texttt{bottle}). At operating threshold $\tau=0.50$, \texttt{EXP-08} reduces $\text{FAR@0.50}$ to $1.19\%$ (vs.\ $1.89\%$ for \texttt{EXP-00} and $2.00\%$ for \texttt{EXP-01}), achieving $0.00\%$ $\text{FAR@0.50}$ on $5/6$ categories and all rigid Objects, while its elevated $\text{FAR@0.25}$ ($6.55\%$) stems strictly from low-confidence ($0.25$--$0.50$) activations on high-recall \texttt{carpet}/\texttt{tile} textures.
+    \item \textbf{Spatial Synthesizer Complementarity (Texture vs.\ Object):} Rectangular CutPaste (\texttt{EXP-00}/\texttt{01}) suffers a severe synthetic-to-real domain gap ($\text{mAP@50} \le 0.0005$). Canonical-grid DRAEM Perlin (\texttt{EXP-02}) excels on \textit{Texture} surfaces ($\text{mAP@50} = 0.2749$, peaking at $0.5148$ on \texttt{carpet}; $\text{Pixel-AUROC} = 76.40\%$) but degrades on rigid \textit{Objects} ($\text{mAP@50} = 0.0216$, $\text{Image-AUROC} = 48.69\%$). Conversely, foreground-clamped NSA Poisson (\texttt{EXP-03}) outperforms DRAEM on rigid \textit{Objects} ($\text{mAP@50} = 0.0341$, $\text{Image-AUROC} = 67.00\%$, \texttt{screw} $0.0718$ vs.\ $0.0131$) while keeping low $\text{FAR@0.25}$ ($3.53\%$).
+    \item \textbf{Frequency-Domain Operators:} Adding 2D-FFT notch filtering to CutPaste (\texttt{EXP-04}) achieves the lowest overall false alarm rate ($\text{FAR@0.25} = 2.73\%$, $\text{FAR@0.50} = 0.00\%$) and raises $\text{mAP@50}$ by $8.3\times$ over \texttt{EXP-01}. Pairing Haar 2D-DWT with NSA (\texttt{EXP-07}) boosts Pixel-AUROC ($61.48\% \to 65.04\%$) and Image-AUROC ($71.08\% \to 75.61\%$) while reaching $0.00\%$ Texture $\text{FAR@0.25}$. Applying uniform 2D-FFT to DRAEM (\texttt{EXP-06}) achieves $0.00\%$ Texture $\text{FAR@0.50}$ and lifts \texttt{grid} Image-AUROC ($61.15\% \to 70.68\%$), but harms non-periodic \texttt{screw} ($\text{FAR@0.25}$ rises to $19.51\%$), confirming the need for material-specific routing.
+    \item \textbf{Material-Adaptive Full System (\texttt{EXP-08}):} As visualized in Fig.~\ref{fig:complementarity_pareto}, routing Texture substrates to DRAEM+2D-FFT and rigid Objects to NSA+2D-DWT achieves the highest overall accuracy across every localization metric: $\text{Mask mAP@50} = \mathbf{0.1543}$ ($308\times$ \texttt{EXP-00}), $\text{mAP@50-95} = \mathbf{0.0638}$, $\text{Pixel-AUROC} = \mathbf{73.44\%}$ (Texture $78.05\%$, Object $68.83\%$), and $\text{Image-AUROC} = \mathbf{76.72\%}$ (peaking at $98.49\%$ with $0.00\%$ FAR on \texttt{bottle}). At operating threshold $\tau_{\text{conf}} = 0.50$, \texttt{EXP-08} sits on the optimal Pareto frontier with $\text{FAR@0.50} = 1.19\%$ (vs.\ $1.89\%$ for \texttt{EXP-00} and $2.00\%$ for \texttt{EXP-01}), achieving $0.00\%$ $\text{FAR@0.50}$ on $5/6$ categories and all rigid Objects, while its elevated $\text{FAR@0.25}$ ($6.55\%$) stems strictly from low-confidence ($0.25$--$0.50$) activations on high-recall \texttt{carpet}/\texttt{tile} textures.
 \end{enumerate}
+
+\begin{figure}[t]
+\centering
+\includegraphics[width=0.98\columnwidth]{figures/fig5_complementarity_pareto.png}
+\caption{Quantitative ablation on MVTec AD: (a) Texture vs.\ Rigid Object Pixel-AUROC complementarity (\texttt{EXP-08} leads both groups); (b) Accuracy-vs.-FAR Pareto frontier across \texttt{EXP-00}--\texttt{EXP-08} (\texttt{EXP-08}: $73.44\%$ Pixel-AUROC at $1.19\%$ $\text{FAR@0.50}$).}
+\label{fig:complementarity_pareto}
+\end{figure}
 
 \begin{table*}[t]
 \centering
@@ -112,12 +119,12 @@ Because YOLOv11-seg requires positive polygon supervision during training, every
 \toprule
 \textbf{Exp. ID} & \textbf{Synthesizer} & \textbf{Freq. Filter} & \textbf{$\rho_{\text{neg}}$} & \textbf{mAP@50} $\uparrow$ & \textbf{mAP@50-95} $\uparrow$ & \textbf{Px-AUROC} $\uparrow$ & \textbf{Im-AUROC} $\uparrow$ & \textbf{FAR@0.25} $\downarrow$ & \textbf{FAR@0.50} $\downarrow$ \\
 \midrule
-\texttt{EXP-00} & CutPaste (Base) & None & $0.00$ & $0.0005$ & $0.0002$ & $50.58\%$ & $60.54\%$ & $5.92\%$ & $1.89\%$ \\
+\texttt{EXP-00} & CutPaste & None & $0.00$ & $0.0005$ & $0.0002$ & $50.58\%$ & $60.54\%$ & $5.92\%$ & $1.89\%$ \\
 \texttt{EXP-01} & CutPaste & None & $0.15$ & $0.0003$ & $0.0001$ & $50.70\%$ & $59.13\%$ & $5.64\%$ & $2.00\%$ \\
 \texttt{EXP-02} & DRAEM Perlin & None & $0.15$ & $0.1482$ & $0.0631$ & $66.14\%$ & $63.20\%$ & $3.63\%$ & $1.41\%$ \\
 \texttt{EXP-03} & NSA Poisson & None & $0.15$ & $0.0475$ & $0.0134$ & $61.48\%$ & $71.08\%$ & $3.53\%$ & $1.15\%$ \\
-\texttt{EXP-04} & CutPaste (Base) & 2D-FFT Notch & $0.15$ & $0.0025$ & $0.0014$ & $50.67\%$ & $58.84\%$ & $\mathbf{2.73\%}$ & $\mathbf{0.00\%}$ \\
-\texttt{EXP-05} & CutPaste (Base) & 2D-DWT Boost & $0.15$ & $0.0011$ & $0.0004$ & $50.69\%$ & $55.34\%$ & $5.42\%$ & $0.81\%$ \\
+\texttt{EXP-04} & CutPaste & 2D-FFT Notch & $0.15$ & $0.0025$ & $0.0014$ & $50.67\%$ & $58.84\%$ & $\mathbf{2.73\%}$ & $\mathbf{0.00\%}$ \\
+\texttt{EXP-05} & CutPaste & 2D-DWT Boost & $0.15$ & $0.0011$ & $0.0004$ & $50.69\%$ & $55.34\%$ & $5.42\%$ & $0.81\%$ \\
 \texttt{EXP-06} & DRAEM Perlin & 2D-FFT Notch & $0.15$ & $0.1230$ & $0.0524$ & $64.49\%$ & $62.47\%$ & $5.72\%$ & $1.46\%$ \\
 \texttt{EXP-07} & NSA Poisson & 2D-DWT Boost & $0.15$ & $0.0499$ & $0.0111$ & $65.04\%$ & $75.61\%$ & $3.78\%$ & $1.28\%$ \\
 \textbf{\texttt{EXP-08}} & \textbf{Material-Adaptive} & \textbf{Adaptive FFT/DWT} & $0.15$ & $\mathbf{0.1543}$ & $\mathbf{0.0638}$ & $\mathbf{73.44\%}$ & $\mathbf{76.72\%}$ & $6.55\%$ & $1.19\%$ \\
@@ -126,7 +133,7 @@ Because YOLOv11-seg requires positive polygon supervision during training, every
 \end{tabular}
 \end{table*}
 
-Table~\ref{tab:sota_comparison} positions our integrated single-stage polygon framework (\texttt{EXP-08}) against representative unsupervised anomaly detection baselines on MVTec AD. While memory-bank and reconstruction methods (PatchCore, SimpleNet) achieve higher heatmap AUROC by storing dense multi-scale feature patches at $256\times 256$, they output non-vectorized score maps at $5$--$77\text{ FPS}$. In contrast, our framework directly emits CAD/PLC-ready polygonal masks at $158.7\text{ FPS}$ end-to-end ($6.30\text{ ms}$ on A100 FP16 TensorRT), bridging real-time industrial inspection and vector-level geometric measurement.
+Table~\ref{tab:sota_comparison} provides a cross-paradigm throughput-vs.-representation reference positioning our single-stage polygon framework (\texttt{EXP-08}, 6 categories at $640^2$) against external unsupervised heatmap baselines (15 categories at $256^2$). Although the 6-category mean $\text{mAP@50}$ ($0.1543$) remains below the supervised oracle ($0.854$) because strict defect-free training never observes genuine defect geometries---making exact COCO polygon overlap ($\text{IoU} \ge 0.50$) stringent on structural object flaws (\texttt{pill}, \texttt{screw})---the system attains strong texture localization (\texttt{carpet}: $0.4398$, \texttt{tile}: $0.3077$) and image-level screening (\texttt{bottle}: $98.49\%$ Image-AUROC at $0.00\%$ FAR). Combined with $1.19\%$ $\text{FAR@0.50}$, \texttt{EXP-08} serves as a practical cold-start inline screening and texture-localization stage before real defects are accumulated for supervised fine-tuning. While memory-bank methods (PatchCore, SimpleNet) achieve higher heatmap AUROC at $256\times 256$, they emit non-vectorized score maps at $5$--$77\text{ FPS}$, whereas our framework outputs vector-ready polygonal masks at $158.7\text{ FPS}$ end-to-end ($6.30\text{ ms}$ on A100 FP16 TRT).
 
 \begin{table}[t]
 \centering
@@ -138,10 +145,10 @@ Table~\ref{tab:sota_comparison} positions our integrated single-stage polygon fr
 \textbf{Method} & \textbf{Im-AUROC} $\uparrow$ & \textbf{Px-AUROC} $\uparrow$ & \textbf{Output} & \textbf{FPS} $\uparrow$ \\
  & \textbf{(\%)} & \textbf{(\%)} & & \\
 \midrule
-PaDiM \cite{defard2021padim} & $97.9$ & $97.5$ & Heatmap & $10$--$25$ \\
-DRAEM \cite{zavrtanik2021draem} & $98.0$ & $94.7$ & Heatmap & $20$--$40$ \\
-PatchCore \cite{roth2022towards} & $99.1$ & $98.1$ & Heatmap & $5$--$12$ \\
-SimpleNet \cite{liu2023simplenet} & $99.6$ & $98.1$ & Heatmap & $\sim 77$ \\
+PaDiM~\cite{defard2021padim} & $97.9$ & $97.5$ & Heatmap & $10$--$25$ \\
+DRAEM~\cite{zavrtanik2021draem} & $98.0$ & $94.7$ & Heatmap & $20$--$40$ \\
+PatchCore~\cite{roth2022towards} & $99.1$ & $\mathbf{98.1}$ & Heatmap & $5$--$12$ \\
+SimpleNet~\cite{liu2023simplenet} & $\mathbf{99.6}$ & $\mathbf{98.1}$ & Heatmap & $\sim 77$ \\
 \midrule
 \textbf{Ours (\texttt{EXP-08})} & $76.7$ & $73.4$ & \textbf{Polygon} & $\mathbf{158.7}^\dagger$ \\
 \bottomrule
@@ -150,29 +157,29 @@ SimpleNet \cite{liu2023simplenet} & $99.6$ & $98.1$ & Heatmap & $\sim 77$ \\
 \end{table}
 
 \subsection{Qualitative Visual Analysis}
-Fig.~\ref{fig:visual_inspection} compares all three spatial anomaly synthesizers on a nominal \texttt{bottle} (\texttt{train/good}) sample with overlaid ground-truth polygon boundaries, highlighting the contrast between rectangular CutPaste patches, smooth organic canonical-grid DRAEM Perlin regions, and foreground-clamped NSA Poisson blending without background leakage. Complementarily, Fig.~\ref{fig:fft_montage} visualizes the adaptive 2D-FFT Gaussian notch filter applied to the periodic \texttt{grid} category: conjugate-symmetric spectral impulses corresponding to the wire-mesh lattice are sharply suppressed in the centered magnitude spectrum, yielding a spatially flattened background where non-periodic defect discontinuities emerge clearly.
+Figure~\ref{fig:visual_inspection} compares all three spatial anomaly synthesizers on a nominal \texttt{bottle} (\texttt{train/good}) sample with overlaid ground-truth polygon boundaries, highlighting the contrast between rectangular CutPaste patches, smooth organic canonical-grid DRAEM Perlin regions, and foreground-clamped NSA Poisson blending without background leakage. Complementarily, Fig.~\ref{fig:fft_montage} visualizes the adaptive 2D-FFT Gaussian notch filter applied to the periodic \texttt{grid} category: conjugate-symmetric spectral impulses corresponding to the wire-mesh lattice are sharply suppressed in the centered magnitude spectrum, yielding a spatially flattened background where non-periodic defect discontinuities emerge clearly. Qualitatively, failure cases under defect-free training concentrate on two regimes: (i) sub-millimeter geometric or structural anomalies on rigid objects (e.g., fine \texttt{screw} thread scratches and \texttt{pill} imprint/color flaws), where local surface synthesizers under-represent global structural deviations and $640\times 640$ downsampling attenuates thin contours; and (ii) occasional low-confidence ($0.25$--$0.50$) false activations on stochastic \texttt{carpet} fibers, which are effectively filtered out at $\tau_{\text{conf}} = 0.50$.
 
 \begin{figure}[t]
 \centering
-\includegraphics[width=0.72\columnwidth]{figures/fig2_spatial_synthesis_bottle.png}
+\includegraphics[width=0.65\columnwidth]{figures/fig2_spatial_synthesis_bottle.png}
 \caption{Spatial anomaly synthesis on nominal \texttt{bottle}: (a) nominal, (b) CutPaste, (c) canonical-grid DRAEM Perlin, (d) foreground-clamped NSA Poisson with polygon boundaries.}
 \label{fig:visual_inspection}
 \end{figure}
 
 \begin{figure}[t]
 \centering
-\includegraphics[width=0.72\columnwidth]{figures/fig3_grid_fft_notch.png}
+\includegraphics[width=0.65\columnwidth]{figures/fig3_grid_fft_notch.png}
 \caption{Adaptive 2D-FFT Gaussian notch filtering on defective \texttt{grid}: (a) original, (b) centered log-magnitude spectrum, (c) notch-filtered output, (d) suppressed periodic lattice.}
 \label{fig:fft_montage}
 \end{figure}
 
 \subsection{Optical Robustness under MVTec-AD-C}
 \label{subsec:robustness}
-Industrial inspection cameras routinely encounter harsh optical degradations from conveyor vibration, thermal lens drift, and low-light sensor noise. Following ImageNet-C \cite{hendrycks2019robustness} and its industrial MVTec-AD-C protocol \cite{chen2023mvtecadc}, we stress-test the spatial baseline (\texttt{EXP-01}) against Haar 2D-DWT detail boosting (\texttt{EXP-05}) across four perturbations---Gaussian Noise, Gaussian Blur, Motion Blur, and Defocus Blur---over severity levels $1$--$5$ (Fig.~\ref{fig:defocus_progression}). As shown in Table~\ref{tab:corruption_table}, conveyor Motion Blur and severe Defocus Blur trigger acute false-alarm spikes on the unfiltered baseline ($26.63\%$ and $10.65\%$ $\text{FAR@0.25}$ at Sev 4--5). Introducing Haar 2D-DWT sub-band modulation cuts Motion Blur $\text{FAR@0.25}$ by $5.92\%$ ($26.63\% \to 20.71\%$) and Defocus Blur $\text{FAR@0.25}$ by $2.07\%$ ($10.65\% \to 8.58\%$), reducing overall severe-tier mean $\text{FAR@0.25}$ from $9.54\%$ to $\mathbf{7.47\%}$ ($-21.7\%$ relative) while maintaining non-zero Sev 1--3 mask detection ($0.0005$ vs.\ $0.0000$).
+Industrial inspection cameras routinely encounter harsh optical degradations from conveyor vibration, thermal lens drift, and low-light sensor noise. Following ImageNet-C~\cite{hendrycks2019robustness} and its industrial MVTec-AD-C protocol~\cite{chen2023mvtecadc}, we stress-test \texttt{EXP-01} against \texttt{EXP-05}---isolating the pure effect of Haar 2D-DWT on optical FAR stability without confounding synthesizer changes---across four perturbations (Gaussian Noise, Gaussian Blur, Motion Blur, and Defocus Blur) over severity levels $1$--$5$ (Fig.~\ref{fig:defocus_progression}). As shown in Table~\ref{tab:corruption_table}, conveyor Motion Blur and severe Defocus Blur trigger acute false-alarm spikes on the unfiltered baseline ($26.63\%$ and $10.65\%$ $\text{FAR@0.25}$ at Sev 4--5). Introducing Haar 2D-DWT sub-band modulation cuts Motion Blur $\text{FAR@0.25}$ from $26.63\%$ to $20.71\%$ ($-5.92$ percentage points) and Defocus Blur $\text{FAR@0.25}$ from $10.65\%$ to $8.58\%$ ($-2.07$ percentage points), reducing overall severe-tier mean $\text{FAR@0.25}$ from $9.54\%$ to $\mathbf{7.47\%}$ ($-21.7\%$ relative) while maintaining non-zero Sev 1--3 mask detection ($0.0005$ vs.\ $0.0000$).
 
 \begin{figure}[t]
 \centering
-\includegraphics[width=0.72\columnwidth]{figures/fig4_bottle_defocus_progression.png}
+\includegraphics[width=0.65\columnwidth]{figures/fig4_bottle_defocus_progression.png}
 \caption{Optical defocus blur progression on \texttt{bottle} across clean input and MVTec-AD-C severities $1$, $3$, and $5$.}
 \label{fig:defocus_progression}
 \end{figure}
@@ -202,7 +209,7 @@ Defocus Blur   & $1.38\%$ & $10.65\%$ & $1.38\%$ & $\mathbf{8.58\%}$ \\
 
 \subsection{Computational Efficiency}
 \label{subsec:efficiency}
-To verify that our full inter-domain pipeline satisfies inline production throughput, we benchmarked all five execution stages uniformly on a single NVIDIA A100-SXM4 (80 GB) GPU using the trained \texttt{EXP-08} checkpoint (\texttt{YOLOv11l-seg} at $640 \times 640$). As summarized in Table~\ref{tab:edge_benchmarks}, exporting the backbone to FP16 TensorRT reduces neural inference latency by $4.92\times$ relative to PyTorch GPU FP16 ($29.71\text{ ms} \to \mathbf{6.04\text{ ms}}$, $165.6\text{ FPS}$). Crucially, GPU-accelerated frequency preprocessing ($\text{RGB}\leftrightarrow\text{YCrCb}$ plus $\text{cuFFT}$ notch filtering or Haar $\text{2D-DWT}$ modulation) adds only $0.263\text{ ms}$ ($3{,}802\text{ FPS}$) and $0.249\text{ ms}$ ($4{,}016\text{ FPS}$), respectively---representing just $4.2\%$ of total runtime. Combining worst-case frequency preprocessing ($0.263\text{ ms}$) with FP16 TensorRT yields a total end-to-end latency of $\mathbf{6.30\text{ ms}}$ ($\mathbf{158.7\text{ FPS}}$), well above $100\text{ FPS}$ inline sorting thresholds.
+To verify that our full inter-domain pipeline satisfies inline production throughput, we benchmarked all five execution stages uniformly on a single NVIDIA A100-SXM4 (80~GB) GPU using the trained \texttt{EXP-08} checkpoint (\texttt{YOLOv11l-seg} at $640 \times 640$). As summarized in Table~\ref{tab:edge_benchmarks}, exporting the backbone to FP16 TensorRT reduces neural inference latency by $4.92\times$ relative to PyTorch GPU FP16 ($29.71\text{ ms} \to \mathbf{6.04\text{ ms}}$, $165.6\text{ FPS}$). Crucially, GPU-accelerated frequency preprocessing ($\text{RGB}\leftrightarrow\text{YCrCb}$ plus cuFFT notch filtering or Haar 2D-DWT modulation) adds only $0.263\text{ ms}$ ($3{,}802\text{ FPS}$) and $0.249\text{ ms}$ ($4{,}016\text{ FPS}$), respectively---representing just $4.2\%$ of total runtime. Combining worst-case frequency preprocessing ($0.263\text{ ms}$) with FP16 TensorRT yields a total end-to-end latency of $\mathbf{6.30\text{ ms}}$ ($\mathbf{158.7\text{ FPS}}$), well above $100\text{ FPS}$ inline sorting thresholds. While absolute throughput is measured on a server-grade A100 GPU, the negligible $4.2\%$ frequency-operator overhead ($0.263\text{ ms}$) confirms that spectral preprocessing does not bottleneck deployment and scales cleanly to mid-range or edge GPUs (e.g., Jetson Orin or workstation RTX) when paired with lighter YOLOv11-seg variants.
 
 \begin{table}[t]
 \centering

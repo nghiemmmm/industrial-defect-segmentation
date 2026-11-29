@@ -29,6 +29,7 @@
 \setlength{\abovecaptionskip}{2pt}
 \setlength{\belowcaptionskip}{0pt}
 \renewcommand{\arraystretch}{0.90}
+\def\IEEEbibitemsep{0pt plus .5pt}
 \AtBeginDocument{%
   \setlength{\abovedisplayskip}{4pt plus 1pt minus 1pt}%
   \setlength{\belowdisplayskip}{4pt plus 1pt minus 1pt}%
@@ -53,7 +54,7 @@
 \maketitle
 
 \begin{abstract}
-Detecting and segmenting surface defects on industrial products is essential for automated quality control in smart manufacturing. However, genuine defective samples are exceedingly rare, creating a severe data scarcity bottleneck. Existing self-supervised anomaly generation techniques manipulate images strictly in the spatial domain, causing synthetic defects to be easily obscured by repetitive background textures (e.g., woven meshes or metallic grids) while generating elevated false alarm rates on defect-free parts that halt production lines. In this work, we propose an inter-domain image processing framework coupling frequency-domain filtering with spatial anomaly synthesis for false-alarm-suppressed defect segmentation under a strict defect-free training regime. On the frequency branch, we first confirm that our unfiltered identity roundtrip ($\mathcal{T}^{-1}(\mathcal{T}(I))$) maintains high numerical fidelity ($\text{PSNR} = 52.65\text{ dB}$, $\text{SSIM} = 0.9968$ for 2D-FFT; $\text{PSNR} = 49.71\text{ dB}$, $\text{SSIM} = 0.9963$ for Haar 2D-DWT), preserving exact ground-truth pixel geometries before applying an adaptive 2D Fast Fourier Transform (2D-FFT) periodic notch filter and a 2D Discrete Wavelet Transform (2D-DWT) sub-band modulator. On the spatial branch, we resolve non-power-of-two dimension errors in multi-octave Perlin synthesis via canonical-grid bilinear mapping, combined with foreground-clamped Poisson seamless cloning and an explicit negative-sample preservation ratio ($\rho_{\text{neg}} = 0.15$). Evaluated across 2,292 unique RGB industrial images (six MVTec AD categories) and MVTec-AD-C corruptions, our material-adaptive system (\texttt{EXP-08}) achieves the highest defect-free localization accuracy ($0.1543$ Mask mAP@50, $73.44\%$ Pixel-AUROC, $76.72\%$ Image-AUROC), while 2D-FFT suppresses nominal $\text{FAR@0.25}$ to $2.73\%$ and Haar 2D-DWT reduces severe MVTec-AD-C $\text{FAR@0.25}$ by $2.07\%$ ($9.54\% \to 7.47\%$). Unified NVIDIA A100 profiling confirms inline-ready throughput at $6.30\text{ ms}$ ($158.7\text{ FPS}$) end-to-end with only $0.263\text{ ms}$ GPU frequency overhead.
+Detecting and segmenting surface defects on industrial products is essential for automated quality control in smart manufacturing. However, genuine defective samples are exceedingly rare, creating a severe data scarcity bottleneck. Existing self-supervised spatial synthesizers are easily obscured by repetitive textures, degrade under optical blur, and trigger elevated false alarm rates (FAR) on defect-free parts. We propose a material-adaptive frequency-spatial framework for single-stage polygonal defect segmentation (YOLOv11-seg) under a strict defect-free training regime. On the frequency branch, we apply coordinate-preserving 2D Fast Fourier Transform (2D-FFT) periodic notch filtering and Haar 2D Discrete Wavelet Transform (2D-DWT) detail modulation, verified via unfiltered identity roundtrips ($>49.7\text{ dB}$ PSNR, $>0.996$ SSIM). On the spatial branch, we combine canonical-grid multi-octave Perlin synthesis for arbitrary resolutions, foreground-clamped Poisson seamless cloning, and a negative-sample invariant ($\rho_{\text{neg}} = 0.15$). Evaluated across 2,292 unique RGB images (six MVTec AD categories) and MVTec-AD-C corruptions, our material-adaptive system achieves the highest defect-free localization accuracy ($0.1543$ Mask mAP@50, $73.44\%$ Pixel-AUROC, $76.72\%$ Image-AUROC) at $1.19\%$ $\text{FAR@0.50}$ ($0.00\%$ on $5/6$ categories), while 2D-FFT suppresses nominal $\text{FAR@0.25}$ to $2.73\%$ and Haar 2D-DWT lowers severe MVTec-AD-C $\text{FAR@0.25}$ from $9.54\%$ to $7.47\%$ ($21.7\%$ relative). Unified NVIDIA A100 profiling confirms inline-ready polygonal inference at $6.30\text{ ms}$ ($158.7\text{ FPS}$) end-to-end with only $0.263\text{ ms}$ GPU frequency overhead, demonstrating practical viability for high-speed automated quality control.
 \end{abstract}
 
 \begin{IEEEkeywords}
@@ -66,7 +67,7 @@ Industrial defect segmentation, frequency domain, synthetic anomalies, false ala
 
 \begin{figure*}[!t]
 \centering
-\includegraphics[width=0.72\textwidth]{figures/fig1_interdomain_pipeline.png}
+\includegraphics[width=0.68\textwidth]{figures/fig1_interdomain_pipeline.png}
 \caption{Inter-domain anomaly synthesis pipeline on real nominal MVTec AD (\texttt{train/good}) samples. Top row (\texttt{grid}): nominal texture, CutPaste-Scar synthesis, adaptive 2D-FFT periodic notch filtering, pixel-accurate binary mask, and polygonal overlay. Bottom row (\texttt{bottle}): nominal rigid object, canonical-grid DRAEM Perlin synthesis, Haar 2D-DWT detail boosting, binary mask, and polygonal overlay.}
 \label{fig:pipeline_architecture}
 \end{figure*}
