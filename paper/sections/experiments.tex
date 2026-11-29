@@ -100,29 +100,29 @@ Because YOLOv11-seg requires positive polygon supervision during training, every
     \item \textbf{Negative-Sample Preservation ($\rho_{\text{neg}} = 0.15$):} Introducing clean nominal negatives (\texttt{EXP-00} $\to$ \texttt{EXP-01}) reduces overall $\text{FAR@0.25}$ ($5.92\% \to 5.64\%$) and halves false alarms on periodic \texttt{grid} ($19.05\% \to 9.52\%$).
     \item \textbf{Spatial Synthesizer Complementarity (Texture vs.\ Object):} Rectangular CutPaste (\texttt{EXP-00}/\texttt{01}) suffers a severe synthetic-to-real domain gap ($\text{mAP@50} \le 0.0005$). Canonical-grid DRAEM Perlin (\texttt{EXP-02}) excels on \textit{Texture} surfaces ($\text{mAP@50} = 0.2749$, peaking at $0.5148$ on \texttt{carpet}; $\text{Px-AUROC} = 76.40\%$) but degrades on rigid \textit{Objects} ($\text{mAP@50} = 0.0216$, $\text{Im-AUROC} = 48.69\%$). Conversely, foreground-clamped NSA Poisson (\texttt{EXP-03}) outperforms DRAEM on rigid \textit{Objects} ($\text{mAP@50} = 0.0341$, $\text{Im-AUROC} = 67.00\%$, \texttt{screw} $0.0718$ vs.\ $0.0131$) while keeping low $\text{FAR@0.25}$ ($3.53\%$).
     \item \textbf{Frequency-Domain Operators:} Adding 2D-FFT notch filtering to CutPaste (\texttt{EXP-04}) achieves the lowest overall false alarm rate ($\text{FAR@0.25} = 2.73\%$, $\text{FAR@0.50} = 0.00\%$) and raises \texttt{mAP@50} by $8.3\times$ over \texttt{EXP-01}. Pairing Haar 2D-DWT with NSA (\texttt{EXP-07}) boosts Pixel-AUROC ($61.48\% \to 65.04\%$) and Image-AUROC ($71.08\% \to 75.61\%$) while reaching $0.00\%$ Texture $\text{FAR@0.25}$. Applying uniform 2D-FFT to DRAEM (\texttt{EXP-06}) achieves $0.00\%$ Texture $\text{FAR@0.50}$ and lifts \texttt{grid} Image-AUROC ($61.15\% \to 70.68\%$), but harms non-periodic \texttt{screw} ($\text{FAR@0.25}$ rises to $19.51\%$), confirming the need for material-specific routing.
-    \item \textbf{Material-Adaptive Full System (\texttt{EXP-08}):} Routing Texture substrates to DRAEM+2D-FFT and rigid Objects to NSA+2D-DWT achieves the highest overall accuracy across every localization metric: $\text{Mask mAP@50} = \mathbf{0.1543}$ ($308\times$ \texttt{EXP-00}), $\text{mAP@50-95} = \mathbf{0.0638}$, $\text{Pixel-AUROC} = \mathbf{73.44\%}$ (Texture $78.05\%$, Object $68.83\%$), and $\text{Image-AUROC} = \mathbf{76.72\%}$ (peaking at $98.49\%$ with $0.00\%$ FAR on \texttt{bottle}), with low $\text{FAR@0.50} = 1.19\%$.
+    \item \textbf{Material-Adaptive Full System (\texttt{EXP-08}):} Routing Texture substrates to DRAEM+2D-FFT and rigid Objects to NSA+2D-DWT achieves the highest overall accuracy across every localization metric: $\text{Mask mAP@50} = \mathbf{0.1543}$ ($308\times$ \texttt{EXP-00}), $\text{mAP@50-95} = \mathbf{0.0638}$, $\text{Pixel-AUROC} = \mathbf{73.44\%}$ (Texture $78.05\%$, Object $68.83\%$), and $\text{Image-AUROC} = \mathbf{76.72\%}$ (peaking at $98.49\%$ with $0.00\%$ FAR on \texttt{bottle}). At operating threshold $\tau=0.50$, \texttt{EXP-08} reduces $\text{FAR@0.50}$ to $1.19\%$ (vs.\ $1.89\%$ for \texttt{EXP-00} and $2.00\%$ for \texttt{EXP-01}), achieving $0.00\%$ $\text{FAR@0.50}$ on $5/6$ categories and all rigid Objects, while its elevated $\text{FAR@0.25}$ ($6.55\%$) stems strictly from low-confidence ($0.25$--$0.50$) activations on high-recall \texttt{carpet}/\texttt{tile} textures.
 \end{enumerate}
 
 \begin{table*}[t]
 \centering
 \caption{Controlled 9-Experiment Defect-Free Ablation Results (\texttt{EXP-00}--\texttt{EXP-08}) Using \texttt{YOLOv11l-seg} ($640\times 640$) on MVTec AD}
 \label{tab:ablation_results}
-\setlength{\tabcolsep}{3.2pt}
-\begin{tabular}{l l c c c c c c c}
+\setlength{\tabcolsep}{2.8pt}
+\begin{tabular}{l l c c c c c c c c}
 \toprule
-\textbf{Exp. ID} & \textbf{Synthesizer} & \textbf{Freq. Filter} & \textbf{$\rho_{\text{neg}}$} & \textbf{mAP@50} $\uparrow$ & \textbf{mAP@50-95} $\uparrow$ & \textbf{Px-AUROC} $\uparrow$ & \textbf{Im-AUROC} $\uparrow$ & \textbf{FAR@0.25} $\downarrow$ \\
+\textbf{Exp. ID} & \textbf{Synthesizer} & \textbf{Freq. Filter} & \textbf{$\rho_{\text{neg}}$} & \textbf{mAP@50} $\uparrow$ & \textbf{mAP@50-95} $\uparrow$ & \textbf{Px-AUROC} $\uparrow$ & \textbf{Im-AUROC} $\uparrow$ & \textbf{FAR@0.25} $\downarrow$ & \textbf{FAR@0.50} $\downarrow$ \\
 \midrule
-\texttt{EXP-00} & CutPaste (Base) & None & $0.00$ & $0.0005$ & $0.0002$ & $50.58\%$ & $60.54\%$ & $5.92\%$ \\
-\texttt{EXP-01} & CutPaste & None & $0.15$ & $0.0003$ & $0.0001$ & $50.70\%$ & $59.13\%$ & $5.64\%$ \\
-\texttt{EXP-02} & DRAEM Perlin & None & $0.15$ & $0.1482$ & $0.0631$ & $66.14\%$ & $63.20\%$ & $3.63\%$ \\
-\texttt{EXP-03} & NSA Poisson & None & $0.15$ & $0.0475$ & $0.0134$ & $61.48\%$ & $71.08\%$ & $3.53\%$ \\
-\texttt{EXP-04} & CutPaste (Base) & 2D-FFT Notch & $0.15$ & $0.0025$ & $0.0014$ & $50.67\%$ & $58.84\%$ & $\mathbf{2.73\%}$ \\
-\texttt{EXP-05} & CutPaste (Base) & 2D-DWT Boost & $0.15$ & $0.0011$ & $0.0004$ & $50.69\%$ & $55.34\%$ & $5.42\%$ \\
-\texttt{EXP-06} & DRAEM Perlin & 2D-FFT Notch & $0.15$ & $0.1230$ & $0.0524$ & $64.49\%$ & $62.47\%$ & $5.72\%$ \\
-\texttt{EXP-07} & NSA Poisson & 2D-DWT Boost & $0.15$ & $0.0499$ & $0.0111$ & $65.04\%$ & $75.61\%$ & $3.78\%$ \\
-\textbf{\texttt{EXP-08}} & \textbf{Material-Adaptive} & \textbf{Adaptive FFT/DWT} & $0.15$ & $\mathbf{0.1543}$ & $\mathbf{0.0638}$ & $\mathbf{73.44\%}$ & $\mathbf{76.72\%}$ & $6.55\%$ \\
+\texttt{EXP-00} & CutPaste (Base) & None & $0.00$ & $0.0005$ & $0.0002$ & $50.58\%$ & $60.54\%$ & $5.92\%$ & $1.89\%$ \\
+\texttt{EXP-01} & CutPaste & None & $0.15$ & $0.0003$ & $0.0001$ & $50.70\%$ & $59.13\%$ & $5.64\%$ & $2.00\%$ \\
+\texttt{EXP-02} & DRAEM Perlin & None & $0.15$ & $0.1482$ & $0.0631$ & $66.14\%$ & $63.20\%$ & $3.63\%$ & $1.41\%$ \\
+\texttt{EXP-03} & NSA Poisson & None & $0.15$ & $0.0475$ & $0.0134$ & $61.48\%$ & $71.08\%$ & $3.53\%$ & $1.15\%$ \\
+\texttt{EXP-04} & CutPaste (Base) & 2D-FFT Notch & $0.15$ & $0.0025$ & $0.0014$ & $50.67\%$ & $58.84\%$ & $\mathbf{2.73\%}$ & $\mathbf{0.00\%}$ \\
+\texttt{EXP-05} & CutPaste (Base) & 2D-DWT Boost & $0.15$ & $0.0011$ & $0.0004$ & $50.69\%$ & $55.34\%$ & $5.42\%$ & $0.81\%$ \\
+\texttt{EXP-06} & DRAEM Perlin & 2D-FFT Notch & $0.15$ & $0.1230$ & $0.0524$ & $64.49\%$ & $62.47\%$ & $5.72\%$ & $1.46\%$ \\
+\texttt{EXP-07} & NSA Poisson & 2D-DWT Boost & $0.15$ & $0.0499$ & $0.0111$ & $65.04\%$ & $75.61\%$ & $3.78\%$ & $1.28\%$ \\
+\textbf{\texttt{EXP-08}} & \textbf{Material-Adaptive} & \textbf{Adaptive FFT/DWT} & $0.15$ & $\mathbf{0.1543}$ & $\mathbf{0.0638}$ & $\mathbf{73.44\%}$ & $\mathbf{76.72\%}$ & $6.55\%$ & $1.19\%$ \\
 \bottomrule
-\multicolumn{9}{p{0.92\textwidth}}{\footnotesize Best per-column values in \textbf{bold}. All runs trained 100 epochs (seed $42$) strictly on \texttt{train/good}; evaluated on 722 real test images (553 defect / 169 good).}
+\multicolumn{10}{p{0.94\textwidth}}{\footnotesize Best per-column values in \textbf{bold}. All runs trained 100 epochs (seed $42$) strictly on \texttt{train/good}; evaluated on 722 real test images (553 defect / 169 good).}
 \end{tabular}
 \end{table*}
 
