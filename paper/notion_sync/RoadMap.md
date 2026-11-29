@@ -6,8 +6,8 @@
 | **Pha 2** | Rà soát bảo mật `.gitignore`, commit & push sạch lên `origin/main` | **DONE** | Commits `4bf9570` + `80630dc` verified via GitHub MCP |
 | **Pha 3** | Khởi tạo cây thư mục lưu trữ trên Google Drive (`nguyenducnghiem.thptllqt@gmail.com`, 5 TB) + upload backup `colab_runner.ipynb` | **DONE** | Root ID: `1wbDT8vogSHK-1uqVabM0asTFqhPr8--K` |
 | **Pha 4** | Đồng bộ Notion DB `paper` (`424e9079-9593-8045-b0b6-d6c4482add47`) về đúng 9 dòng `EXP-00`–`EXP-08` (`PLANNED`) + 2 Oracle (`OFFICIAL DONE`), lưu trữ 3 dòng cũ thừa | **DONE** | Verified via `notion_experiment_sync.py paper-status` |
-| **Pha 5A** | Chạy `EXP-00`–`EXP-08` + MVTec-AD-C (`EXP-01`, `EXP-05`) + GPU `cuFFT`/DWT latency qua Colab Extension trên IDE | **READY** | Mở trực tiếp `experiments/colab_runner.ipynb` |
-| **Pha 5B** | Tải kết quả từ Drive → `notion_experiment_sync.py sync-csv` → điền Table III–VI → ép gọn đúng 8 trang Double-Blind FJCAI | **PLANNED** | Sau khi có kết quả GPU từ Pha 5A |
+| **Pha 5A** | Chạy `EXP-00`–`EXP-08` + MVTec-AD-C (`EXP-01`, `EXP-05`) + Table VI GPU latency (`A100-SXM4-80GB`) qua Colab Extension trên IDE | **DONE** | 9/9 `OFFICIAL DONE` trên Drive + Notion; `End-to-End = 6.30 ms (158.7 FPS)` |
+| **Pha 5B** | Tải kết quả từ Drive → điền Table III–VI & Conclusion → ép gọn đúng 8 trang Double-Blind FJCAI → biên dịch PDF & push `origin/main` | **DONE** | `paper/paper.pdf` 8 pages, Double-Blind |
 
 ## Google Drive Folder IDs (`nguyenducnghiem.thptllqt@gmail.com`)
 * `industrial-defect-segmentation/`: `1wbDT8vogSHK-1uqVabM0asTFqhPr8--K`
