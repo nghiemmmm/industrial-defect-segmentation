@@ -1,281 +1,216 @@
 <div align="center">
 
-# YOLOv11-seg Industrial Defect Segmentation Research Framework
-### Khung Nghiên Cứu Phân Vùng Khuyết Tật Công Nghiệp trên MVTec AD Kết Hợp Sinh Lỗi Nhân Tạo, Miền Tần Số và Độ Bền Quang Học
+# Frequency-Spatial Anomaly Synthesis for False-Alarm-Suppressed Industrial Surface Defect Segmentation
 
+[![Paper PDF](https://img.shields.io/badge/Paper-IEEE%208--Page%20PDF-b31b1b.svg?style=flat&logo=adobeacrobatreader&logoColor=white)](paper/paper.pdf)
 [![Python](https://img.shields.io/badge/Python-3.11+-3776AB.svg?style=flat&logo=python&logoColor=white)](https://www.python.org/)
-[![YOLOv11](https://img.shields.io/badge/Ultralytics-YOLOv11--seg-00FFFF.svg?style=flat)](https://github.com/ultralytics/ultralytics)
-[![PyWavelets](https://img.shields.io/badge/PyWavelets-2D--DWT-blue.svg?style=flat)](https://pywavelets.readthedocs.io/)
+[![PyTorch](https://img.shields.io/badge/PyTorch-2.4+-EE4C2C.svg?style=flat&logo=pytorch&logoColor=white)](https://pytorch.org/)
+[![YOLOv11](https://img.shields.io/badge/Backbone-YOLOv11l--seg-00BFFF.svg?style=flat)](https://github.com/ultralytics/ultralytics)
 [![Dataset](https://img.shields.io/badge/Dataset-MVTec%20AD-orange.svg?style=flat)](https://www.mvtec.com/company/research/datasets/mvtec-ad)
-[![Tests](https://img.shields.io/badge/Unit%20Tests-34%2F34%20PASS-brightgreen.svg?style=flat)](tests/)
-[![Data Leakage](https://img.shields.io/badge/Data%20Leakage-ZERO%20(Strict)-success.svg?style=flat)]()
+[![Tests](https://img.shields.io/badge/Unit%20Tests-41%2F41%20PASS-brightgreen.svg?style=flat)](tests/)
+[![Data Leakage](https://img.shields.io/badge/Data%20Leakage-ZERO%20(Strict)-success.svg?style=flat)](#strict-defect-free-protocol)
+[![Throughput](https://img.shields.io/badge/TensorRT%20FP16-158.7%20FPS-blueviolet.svg?style=flat)](#computational-efficiency-table-vi)
 [![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](LICENSE)
 
 <p align="center">
-  <b>Phát hiện & Phân vùng lỗi bề mặt công nghiệp cấp độ pixel kết hợp mô hình YOLOv11-seg với 3 hướng nghiên cứu cốt lõi: Anomaly Synthesis (Group A), Frequency Preprocessing (Group B), và Optical Robustness Evaluation (Group C).</b>
+  <b>Official implementation of our IEEE Conference manuscript (under double-blind review for FJCAI).</b><br>
+  A coordinate-preserving, material-adaptive frequency–spatial synthesis framework enabling real-time polygonal surface defect segmentation under a <b>strict defect-free training regime</b> (zero real defect samples observed during training).
 </p>
+
+<img src="paper/figures/fig1_interdomain_pipeline.png" alt="Inter-Domain Frequency-Spatial Pipeline" width="94%">
 
 </div>
 
 ---
 
-## 📑 Mục Lục
-- [1. Ý Tưởng & Mục Tiêu Nghiên Cứu](#1-ý-tưởng--mục-tiêu-nghiên-cứu)
-- [2. Ba Hướng Nghiên Cứu Trọng Tâm](#2-ba-hướng-nghiên-cứu-trọng-tâm)
-  - [Nhóm A: Sinh Lỗi Nhân Tạo (Synthetic Anomaly Generation)](#nhóm-a-sinh-lỗi-nhân-tạo-synthetic-anomaly-generation)
-  - [Nhóm B: Tiền Xử Lý Miền Tần Số (Frequency Domain Preprocessing)](#nhóm-b-tiền-xử-lý-miền-tần-số-frequency-domain-preprocessing)
-  - [Nhóm C: Đánh Giá Độ Bền Quang Học (MVTec-AD-C Robustness)](#nhóm-c-đánh-giá-độ-bền-quang-học-mvtec-ad-c-robustness)
-- [3. Ma Trận 12 Thí Nghiệm (EXP-00 đến EXP-11)](#3-ma-trận-12-thí-nghiệm-exp-00-đến-exp-11)
-- [4. Hệ Thống Đánh Giá Kép Dual-Domain Metrics](#4-hệ-thống-đánh-giá-kép-dual-domain-metrics)
-- [5. Cấu Trúc Thư Mục Dự Án](#5-cấu-trúc-thư-mục-dự-án)
-- [6. Hướng Dẫn Cài Đặt & Chạy Nhanh](#6-hướng-dẫn-cài-đặt--chạy-nhanh)
-  - [Môi Trường Local (Windows / Linux)](#a-môi-trường-local-windows--linux)
-  - [Tải Nhanh 6 Danh Mục MVTec AD qua CDN](#b-tải-nhanh-6-danh-mục-mvtec-ad-qua-cdn)
-  - [Chạy Kiểm Thử Tự Động (Unit Tests)](#c-chạy-kiểm-thử-tự-động-unit-tests)
-  - [Huấn Luyện Trên Google Colab (1-Click Runner)](#d-huấn-luyện-trên-google-colab-1-click-runner)
-- [7. Mở Rộng: Triển Khai C++ / TensorRT Trên Thiết Bị Biên](#7-mở-rộng-triển-khai-c--tensorrt-trên-thiết-bị-biên)
-- [8. Trích Dẫn & Bản Quyền](#8-trích-dẫn--bản-quyền)
+## Key Highlights
+
+- **Strict Defect-Free Polygonal Segmentation:** Trains a single-stage `YOLOv11l-seg@640` detector exclusively on nominal (`train/good`) images across six stratified MVTec AD categories (**2,292 unique RGB images**), keeping all 722 test images (553 real defects + 169 nominal parts) completely isolated until final evaluation.
+- **Coordinate-Preserving Frequency Preprocessing:** Unfiltered identity roundtrips ($\mathcal{T}^{-1}(\mathcal{T}(I))$) on YCrCb luminance achieve **52.65 dB PSNR / 0.9968 SSIM** (2D-FFT) and **49.71 dB PSNR / 0.9963 SSIM** (Haar 2D-DWT) across all 2,292 images, guaranteeing zero geometric drift of polygonal masks.
+- **Material-Adaptive Frequency–Spatial Routing (`EXP-08`):** Pairing **Textures** (`grid`, `carpet`, `tile`) with canonical-grid DRAEM Perlin + adaptive 2D-FFT notch filtering and **Rigid Objects** (`screw`, `pill`, `bottle`) with Otsu foreground-clamped NSA Poisson + Haar 2D-DWT achieves the best overall accuracy across all 9 controlled ablations (**0.1543 Mask mAP@50** — **308×** CutPaste baseline, **73.44% Pixel-AUROC**, **76.72% Image-AUROC**, peaking at **98.49%** on `bottle`) while holding nominal **FAR@0.50 to 1.19%** (**0.00%** on 5/6 categories).
+- **Optical Robustness & Inline Throughput:** Haar 2D-DWT reduces severe MVTec-AD-C optical corruption `FAR@0.25` by **21.7% relative** (`9.54% → 7.47%`), and unified NVIDIA A100-SXM4-80GB profiling confirms **6.30 ms (158.7 FPS)** end-to-end FP16 TensorRT throughput with only **0.263 ms (4.2%)** GPU frequency overhead.
 
 ---
 
-## 1. Ý Tưởng & Mục Tiêu Nghiên Cứu
+## Method Overview
 
-Trong môi trường sản xuất công nghiệp, số lượng sản phẩm lỗi (anomalies) cực kỳ hiếm và đa dạng về hình thái, khiến việc thu thập dữ liệu có nhãn lỗi để huấn luyện các mạng nơ-ron sâu giám sát (như YOLO-seg) gặp trở ngại lớn.
-
-Dự án này xây dựng một **Khung nghiên cứu thực nghiệm tái lập (Reproducible Experimental Framework)** kết hợp kiến trúc phân vùng đối tượng hiện đại **YOLOv11-seg** với các kỹ thuật thị giác máy tính tiên tiến nhằm giải quyết 3 bài toán:
-1. **Huấn luyện không rò rỉ dữ liệu (Zero Data Leakage)**: Tuyệt đối không dùng ảnh lỗi thật của tập Test để train. Toàn bộ khuyết tật phục vụ huấn luyện được sinh nhân tạo chỉ từ ảnh bình thường (`train/good`).
-2. **Kiểm soát Báo động giả (False Alarm Rate - FAR)**: Giữ lại tỷ lệ mẫu âm tính sạch (`good_ratio: 0.15`) để dạy mô hình không bắt nhầm bề mặt bình thường.
-3. **Nâng cao độ bền với biến dạng quang học (Optical Degradation)**: Khảo sát xem các bộ tiền xử lý tần số và sinh lỗi có giúp mô hình giữ vững độ chính xác khi camera bị rung, mờ tiêu cự hoặc nhiễu cảm biến trong nhà máy hay không.
-
-Phạm vi thực nghiệm tập trung vào **6 danh mục đại diện của MVTec AD**:
-- **3 Nhóm Hoa văn (Textures)**: `grid`, `carpet`, `tile`.
-- **3 Nhóm Vật thể (Objects)**: `screw`, `pill`, `bottle`.
+1. **Frequency-Domain Preprocessing (`data_engine/frequency/`):**
+   - **Adaptive 2D-FFT Periodic Notch Filter:** Operates on YCrCb luminance $I_Y$, detects off-DC periodic impulses via an outlier-resistant median threshold ($\tau_{\text{peak}} = 3.5$, $r_{\text{inner}} = 15\text{ px}$, $N_{\max} = 100$), and applies conjugate-symmetric Gaussian notch rejection ($r_0 = 5.0\text{ px}$).
+   - **Haar 2D-DWT Sub-Band Modulation:** Attenuates low-frequency approximation ($\alpha = 0.6$) while boosting directional detail sub-bands $LH, HL, HH$ ($\gamma = 1.4$) to sharpen micro-defect contours against motion and defocus blur.
+2. **Spatial Anomaly Synthesis (`data_engine/synthesizers/`):**
+   - **CutPaste** (Normal & Scar), **Canonical-Grid DRAEM Perlin** ($512 \times 512$ canonical grid with bilinear mapping for arbitrary resolutions such as $900^2$ and $840^2$; $\beta \in [0.2, 0.8]$), and **Otsu Foreground-Clamped NSA Poisson** ($\Omega \subseteq \Omega_{\text{fg}}$).
+3. **Material-Adaptive Routing & Negative Invariant (`data_engine/base.py`):**
+   - Routes periodic Textures to `DRAEM + 2D-FFT` and rigid Objects to `NSA + Haar 2D-DWT`, while reserving $\rho_{\text{neg}} = 0.15$ frequency-processed nominal images with empty polygon labels per mini-batch to suppress false alarms.
+4. **Polygonal Vectorization & Dual-Domain Evaluation (`data_engine/exporters/`, `evaluation/`):**
+   - Extracts contours via Suzuki-Abe + Ramer-Douglas-Peucker ($\eta = 0.002$) for `YOLOv11l-seg` and evaluates both **COCO Mask mAP** and continuous **Pixel/Image-AUROC + nominal FAR@0.25 / FAR@0.50**.
 
 ---
 
-## 2. Ba Hướng Nghiên Cứu Trọng Tâm
+## Main Quantitative Results
 
-```mermaid
-flowchart LR
-    subgraph DataEngine ["Data Engine Pipeline"]
-        Normal["Ảnh train/good"] --> GroupA["Group A: Anomaly Synthesis\n(CutPaste, DRAEM, NSA)"]
-        GroupA --> GroupB["Group B: Frequency Filtering\n(FAIR 2D-FFT, 2D-DWT)"]
-        GroupB --> Exporter["YOLO Polygon Exporter\n(Normalized [0.0, 1.0])"]
-    end
-    Exporter --> Train["YOLOv11-seg Training\n(100 Epochs, GPU Colab)"]
-    Train --> Eval["Dual-Domain Evaluation\n(Mask mAP, Pixel-AUROC, FAR)"]
-    Eval --> GroupC["Group C: Optical Corruptions\n(MVTec-AD-C: 4 Corruptions x 5 Sev)"]
+### 1. Controlled 9-Experiment Defect-Free Ablation (Table III)
+
+All nine runs use standardized `YOLOv11l-seg@640`, AdamW ($\text{lr}_0 = 10^{-3}$, cosine schedule), 100 epochs, batch size 16, deterministic seed `42`, trained strictly on `train/good` and evaluated on 722 real test images (553 defective / 169 nominal).
+
+| Exp. ID | Config | Synthesizer | Freq. Filter | $\rho_{\text{neg}}$ | Mask mAP@50 ↑ | mAP@50-95 ↑ | Px-AUROC ↑ | Im-AUROC ↑ | FAR@0.25 ↓ | FAR@0.50 ↓ |
+| :---: | :---: | :--- | :--- | :---: | :---: | :---: | :---: | :---: | :---: | :---: |
+| `EXP-00` | [YAML](configs/experiments/exp00_baseline.yaml) | CutPaste | None | `0.00` | 0.0005 | 0.0002 | 50.58% | 60.54% | 5.92% | 1.89% |
+| `EXP-01` | [YAML](configs/experiments/exp01_cutpaste.yaml) | CutPaste | None | `0.15` | 0.0003 | 0.0001 | 50.70% | 59.13% | 5.64% | 2.00% |
+| `EXP-02` | [YAML](configs/experiments/exp02_draem.yaml) | DRAEM Perlin | None | `0.15` | 0.1482 | 0.0631 | 66.14% | 63.20% | 3.63% | 1.41% |
+| `EXP-03` | [YAML](configs/experiments/exp03_nsa.yaml) | NSA Poisson | None | `0.15` | 0.0475 | 0.0134 | 61.48% | 71.08% | 3.53% | 1.15% |
+| `EXP-04` | [YAML](configs/experiments/exp04_cutpaste_fft.yaml) | CutPaste | 2D-FFT Notch | `0.15` | 0.0025 | 0.0014 | 50.67% | 58.84% | **2.73%** | **0.00%** |
+| `EXP-05` | [YAML](configs/experiments/exp05_cutpaste_dwt.yaml) | CutPaste | 2D-DWT Boost | `0.15` | 0.0011 | 0.0004 | 50.69% | 55.34% | 5.42% | 0.81% |
+| `EXP-06` | [YAML](configs/experiments/exp06_draem_fft.yaml) | DRAEM Perlin | 2D-FFT Notch | `0.15` | 0.1230 | 0.0524 | 64.49% | 62.47% | 5.72% | 1.46% |
+| `EXP-07` | [YAML](configs/experiments/exp07_nsa_dwt.yaml) | NSA Poisson | 2D-DWT Boost | `0.15` | 0.0499 | 0.0111 | 65.04% | 75.61% | 3.78% | 1.28% |
+| **`EXP-08`** | [YAML](configs/experiments/exp08_full_adaptive.yaml) | **Material-Adaptive** | **Adaptive FFT/DWT** | `0.15` | **0.1543** | **0.0638** | **73.44%** | **76.72%** | 6.55% | 1.19% |
+
+> *Note: Pretrained model checkpoints (`EXP-00`–`EXP-08` `.pt`) and exported FP16 ONNX/TensorRT engines will be released upon paper acceptance. Full consolidated metrics are stored in [`results/ablation_summary.csv`](results/ablation_summary.csv).*
+
+<div align="center">
+  <img src="paper/figures/fig5_complementarity_pareto.png" alt="Texture vs Object Complementarity and Pareto Trade-off" width="90%">
+  <p><em>Fig. 5: (a) Material-group Pixel-AUROC complementarity showing <code>EXP-08</code> leading both Textures (78.05%) and Rigid Objects (68.83%); (b) Accuracy-vs.-FAR Pareto frontier across all 9 experiments.</em></p>
+</div>
+
+---
+
+### 2. Frequency Roundtrip Numerical Fidelity (Table I)
+
+Evaluated across all **2,292 unique RGB images** (unfiltered $\mathcal{T}^{-1}(\mathcal{T}(I))$ on 8-bit YCrCb luminance):
+
+| Transform | MAE (0–255) ↓ | Mean PSNR (dB) ↑ | Global PSNR (dB) ↑ | SSIM ↑ |
+| :--- | :---: | :---: | :---: | :---: |
+| 2D-FFT | `0.3980` | `52.65` | `51.58` | `0.9968` |
+| 2D-DWT (Haar) | `0.6187` | `49.71` | `49.59` | `0.9963` |
+
+---
+
+### 3. Optical Robustness under MVTec-AD-C (Table V)
+
+Stress-testing `EXP-01` (unfiltered baseline) vs. `EXP-05` (+Haar 2D-DWT) across 4 optical corruptions × 5 severities (`FAR@0.25 ↓`):
+
+| Corruption Type | Baseline `EXP-01` (Sev 1–3) | Baseline `EXP-01` (Sev 4–5) | +2D-DWT `EXP-05` (Sev 1–3) | +2D-DWT `EXP-05` (Sev 4–5) |
+| :--- | :---: | :---: | :---: | :---: |
+| Gaussian Noise | **0.00%** | 0.29% | 0.20% | **0.00%** |
+| Gaussian Blur | 1.97% | 0.59% | **1.78%** | 0.59% |
+| Motion Blur | 13.41% | 26.63% | **10.85%** | **20.71%** |
+| Defocus Blur | 1.38% | 10.65% | 1.38% | **8.58%** |
+| **Mean FAR@0.25 ↓** | 4.19% | 9.54% | **3.55%** | **7.47% (-21.7% rel.)** |
+| **Mean mAP@50 ↑** | 0.0000 | 0.0000 | **0.0005** | 0.0000 |
+
+---
+
+### 4. Computational Efficiency (Table VI)
+
+Profiled uniformly on a single **NVIDIA A100-SXM4-80GB** GPU (`EXP-08`, `YOLOv11l-seg@640`, 30 warmup + 150 timed iterations; raw log in [`results/table6_latency_benchmark.json`](results/table6_latency_benchmark.json)):
+
+| Stage / Runtime | Precision | Latency (ms) ↓ | Throughput (FPS) ↑ | Viability |
+| :--- | :---: | :---: | :---: | :--- |
+| PyTorch CPU (Backbone) | FP32 | `418.82` | `2.4` | Offline only |
+| PyTorch GPU (Backbone) | FP16 | `29.71` | `33.7` | Offline audit |
+| **TensorRT GPU (Backbone)** | **FP16** | **`6.04`** | **`165.6`** | **Inline ready** |
+| Freq. Preproc. (cuFFT / Haar DWT) | FP32 | `0.263` / `0.249` | `3,802` / `4,016` | Negligible (4.2%) |
+| **End-to-End ($\mathcal{T}_{\text{freq}}$ + TRT)** | **FP16** | **`6.30`** | **`158.7`** | **Inline ready** |
+
+---
+
+## Qualitative Visualizations
+
+<table>
+  <tr>
+    <td align="center" width="33%">
+      <img src="paper/figures/fig2_spatial_synthesis_bottle.png" alt="Spatial Synthesis Comparison"><br>
+      <sub><b>Fig. 2:</b> Spatial anomaly synthesis on nominal <code>bottle</code> (CutPaste, DRAEM Perlin, Otsu-clamped NSA Poisson).</sub>
+    </td>
+    <td align="center" width="33%">
+      <img src="paper/figures/fig3_grid_fft_notch.png" alt="2D-FFT Periodic Notch Filtering"><br>
+      <sub><b>Fig. 3:</b> Adaptive 2D-FFT Gaussian notch filtering suppressing periodic wire-mesh lattice on <code>grid</code>.</sub>
+    </td>
+    <td align="center" width="33%">
+      <img src="paper/figures/fig4_bottle_defocus_progression.png" alt="MVTec-AD-C Defocus Blur Progression"><br>
+      <sub><b>Fig. 4:</b> Optical defocus blur progression on <code>bottle</code> across clean and MVTec-AD-C severities 1, 3, and 5.</sub>
+    </td>
+  </tr>
+</table>
+
+---
+
+## Quickstart & Reproducibility
+
+### 1. Environment Setup
+```bash
+git clone https://github.com/nghiemmmm/industrial-defect-segmentation.git
+cd industrial-defect-segmentation
+python -m venv venv
+# Windows: venv\Scripts\activate  |  Linux/macOS: source venv/bin/activate
+pip install -r requirements.txt
 ```
 
-### Nhóm A: Sinh Lỗi Nhân Tạo (Synthetic Anomaly Generation)
-Triển khai các cơ chế tổng hợp bất thường từ các bài báo khoa học chuẩn:
-* **CutPaste** (*Li et al., CVPR 2021*): Cắt miếng vá ngẫu nhiên, xoay góc $[-45^\circ, 45^\circ]$, đổi tỷ lệ và dán ngược lại ảnh với 2 chế độ:
-  - `normal`: Vết cắt dạng hình chữ nhật tiêu chuẩn.
-  - `scar`: Vết cắt dạng dải hẹp, mô phỏng vết cào xước kim loại vi mô.
-* **DRAEM** (*Zavrtanik et al., ICCV 2021*): Thuật toán sinh nhiễu Perlin đa thang đo (Multi-octave Perlin noise) kết hợp nội suy làm mờ biên và hòa trộn cấu trúc tự thân (Self-texture beta-blending). Hỗ trợ kích thước ảnh công nghiệp bất kỳ qua phép sinh lưới chuẩn và nội suy song tuyến.
-* **NSA (Natural Synthetic Anomalies)** (*Schlüter et al., ECCV 2022*): Thuật toán trích xuất miếng vá biến đổi màu sắc kết hợp hòa trộn ảnh liền mạch Poisson (`cv2.seamlessClone`). Tích hợp bộ phân đoạn tiền cảnh Otsu tự động cho nhóm Object (`screw`, `pill`, `bottle`) để ép lỗi chỉ nằm trọn trong thân vật thể.
+### 2. Download the 6 Stratified MVTec AD Categories
+```bash
+python tools/download_mvtec_categories.py --out datasets/mvtec_ad
+```
 
-### Nhóm B: Tiền Xử Lý Miền Tần Số (Frequency Domain Preprocessing)
-* **FAIR 2D-FFT Periodic Suppression**:
-  - Chuyển đổi ảnh sang miền Fourier 2D (`np.fft.fft2`, `fftshift`).
-  - Tự động phát hiện các đỉnh tần số tuần hoàn bằng ngưỡng thống kê $\tau \cdot \text{median}(|F|)$.
-  - Áp dụng bộ lọc triệt tiêu Gaussian notch và tái tạo ngược về ảnh không gian RGB qua `ifft2` (giúp xóa bỏ vân lưới hoa văn gây nhiễu trên `grid`, `carpet`).
-* **2D-DWT Wavelet Sub-band Decomposition**:
-  - Phân rã ảnh thành 4 dải tần số: xấp xỉ thấp $LL$, chi tiết ngang $LH$, chi tiết dọc $HL$, chi tiết chéo $HH$ qua biến đổi sóng con Haar/db2.
-  - Tinh chỉnh năng lượng: Suy giảm nền $\alpha \cdot LL$ ($\alpha=0.6$) và khuếch đại chi tiết biên $\gamma \cdot (LH + HL + HH)$ ($\gamma=1.4$).
-  - Tái tạo không gian qua 2D-IDWT với độ trung thực gần như hoàn hảo ($\text{PSNR} > 51\text{ dB}$, $\text{SSIM} > 0.998$).
+### 3. Run Automated Verification Suite (41/41 Tests)
+```bash
+pytest tests/ -v
+```
 
-### Nhóm C: Đánh Giá Độ Bền Quang Học (MVTec-AD-C Robustness)
-Đo lường độ ổn định của mô hình trước các suy giảm môi trường thực tế qua 4 phép biến đổi $\times$ 5 mức độ nghiêm trọng:
-1. **Gaussian Noise**: Nhiễu hạt cảm biến camera trong điều kiện thiếu sáng.
-2. **Gaussian Blur**: Hiện tượng mất nét nhẹ.
-3. **Motion Blur**: Vệt mờ chuyển động khi băng chuyền di chuyển nhanh.
-4. **Defocus Blur**: Sai lệch tiêu cự thấu kính quang học.
-- Xuất toàn bộ đường cong suy biến (Degradation Curves) ra định dạng CSV và JSON.
+### 4. Reproduce Experiments (`EXP-00`–`EXP-08`)
+```bash
+# Train & evaluate the full Material-Adaptive system (EXP-08)
+python experiments/run_experiment.py --config configs/experiments/exp08_full_adaptive.yaml
 
----
+# Evaluate an existing trained checkpoint without re-training
+python experiments/run_experiment.py \
+  --config configs/experiments/exp08_full_adaptive.yaml \
+  --eval-only --weights path/to/exp08_full_adaptive_best.pt
 
-## 3. Ma Trận 12 Thí Nghiệm (EXP-00 đến EXP-11)
+# Aggregate all completed summaries into CSV & Markdown tables
+python experiments/ablation_matrix.py
 
-Toàn bộ 12 thí nghiệm được cấu hình chi tiết tại [configs/experiments/](configs/experiments/):
+# Regenerate Fig. 5 (Complementarity & Pareto Trade-off) from JSON summaries
+python tools/generate_fig5_pareto.py
+```
 
-| Thí Nghiệm | Kiến Trúc & Dữ Liệu Huấn Luyện | Cấu Hình Tăng Cường | Đánh Giá Mục Tiêu | Câu Hỏi Khoa Học Trả Lời |
-| :---: | :--- | :--- | :--- | :--- |
-| **EXP-00** | YOLOv11-seg (RGB) | Zero-leakage Baseline (train/good + 15% negative) | Clean Test Set | Năng lực nền tảng của YOLOv11-seg khi không có lỗi nhân tạo? |
-| **EXP-01** | YOLOv11-seg (RGB) | CutPaste (`scar` + `normal`) | Clean Test Set | Vết cắt dán hình học nâng Mask mAP và Pixel-AUROC bao nhiêu? |
-| **EXP-02** | YOLOv11-seg (RGB) | DRAEM (Perlin Noise đa thang đo) | Clean Test Set | Nhiễu Perlin liên tục có vượt trội hơn miếng dán hình học? |
-| **EXP-03** | YOLOv11-seg (RGB) | NSA (Hòa trộn Poisson liền mạch) | Clean Test Set | Hòa trộn Poisson biên mịn có giúp tăng độ chính xác biên mask? |
-| **EXP-04** | YOLOv11-seg (FFT-recon) | FAIR 2D-FFT triệt tiêu đỉnh tuần hoàn | Clean Test Set | Lọc notch tần số có triệt nhiễu vân nền cho nhóm `grid`/`carpet`? |
-| **EXP-05** | YOLOv11-seg (DWT-recon) | 2D-DWT khuếch đại dải chi tiết cao | Clean Test Set | Tăng cường biên tần số cao có bắt được lỗi vi mô của `screw`? |
-| **EXP-06** | YOLOv11-seg (FFT-recon) | CutPaste + FAIR 2D-FFT | Clean Test Set | Sự kết hợp giữa sinh lỗi nhân tạo và lọc tần số FFT? |
-| **EXP-07** | YOLOv11-seg (DWT-recon) | CutPaste + 2D-DWT | Clean Test Set | Sự kết hợp giữa sinh lỗi nhân tạo và khuếch đại sóng con DWT? |
-| **EXP-08** | YOLOv11-seg (RGB) | Mô hình EXP-00 đánh giá trên MVTec-AD-C | MVTec-AD-C (Sev 1–5) | Tốc độ suy giảm của Baseline khi camera bị rung mờ? |
-| **EXP-09** | YOLOv11-seg (RGB) | Mô hình CutPaste đánh giá trên MVTec-AD-C | MVTec-AD-C (Sev 1–5) | Dữ liệu sinh lỗi nhân tạo có làm tăng độ bền trước biến dạng? |
-| **EXP-10** | YOLOv11-seg (DWT-recon)| Mô hình 2D-DWT đánh giá trên MVTec-AD-C | MVTec-AD-C (Sev 1–5) | Bộ lọc tần số có hoạt động như lớp bảo vệ trước rung mờ? |
-| **EXP-11** | YOLOv11-seg (Full) | Hệ thống toàn diện: CutPaste + DWT | MVTec-AD-C (Sev 1–5) | Đánh giá tổng lực hệ thống trên cả tập Clean và Corrupted. |
+For GPU execution on Google Colab (with automatic Drive sync and unified Table VI TensorRT benchmarking), open [`experiments/colab_runner.ipynb`](experiments/colab_runner.ipynb).
 
 ---
 
-## 4. Hệ Thống Đánh Giá Kép Dual-Domain Metrics
-
-Module [evaluation/dual_domain_metrics.py](evaluation/dual_domain_metrics.py) cung cấp cơ chế đánh giá song hành chuẩn mực giữa 2 lĩnh vực:
-
-1. **Computer Vision Instance Segmentation**:
-   - **Mask mAP@50**, **Mask mAP@50-95**: Đo đạc độ chính xác phân vùng đa giác.
-   - **Mask IoU**: Độ trùng khớp giữa polygon dự đoán và Ground-Truth mask.
-2. **Industrial Anomaly Detection**:
-   - **Pixel Anomaly Probability Map**: Chuyển đổi instance masks và confidences của YOLO thành bản đồ xác suất liên tục $P(y, x) = \max_i(c_i \cdot m_i(y, x))$ trên toàn bộ kích thước $(H, W)$.
-   - **Pixel-level AUROC**: Tính theo chuẩn bài báo ADer (`roc_auc_score(gt_px, pr_px)`) trên toàn bộ pixel tập Test.
-   - **Image-level AUROC**: So sánh $\max(\text{conf}_i)$ của ảnh với nhãn nhị phân ($defect=1, good=0$).
-   - **False Alarm Rate (FAR)**: Đo tỷ lệ báo động giả trên tập `test/good` tại ngưỡng tin cậy $0.25$ và $0.50$.
-   - **Phân tách nhóm kết quả**: Báo cáo riêng biệt cho nhóm **Texture** (`grid`, `carpet`, `tile`) và nhóm **Object** (`screw`, `pill`, `bottle`).
-
----
-
-## 5. Cấu Trúc Thư Mục Dự Án
+## Repository Structure
 
 ```text
 industrial-defect-segmentation/
-├── .agents/                          # Quy tắc & Kỹ năng chuẩn Antigravity
-│   ├── rules/
-│   │   └── industrial-defect-detection.md   # Zero-leakage & Negative sample invariants
-│   └── skills/
-│       └── github-code-mining/SKILL.md      # Quy trình khai thác & refactor paper code
-├── configs/
-│   └── experiments/                  # 12 file YAML thí nghiệm (exp00 -> exp11)
-├── data_engine/                      # Động cơ tiền xử lý và sinh lỗi
-│   ├── sample.py                     # Cấu trúc dữ liệu chuẩn Sample
-│   ├── base.py                       # BaseProcessor, BaseDatasetLoader, Pipeline
-│   ├── loaders/                      # MVTecLoader (deterministic splitting) & VisALoader
-│   ├── synthesizers/                 # CutPasteSynthesizer, DRAEMSynthesizer, NSASynthesizer
-│   ├── frequency/                    # FFTPeriodicSuppressionFilter, DWTSubbandFilter
-│   ├── corruptions/                  # MVTec-AD-C parametric optical corruptions
-│   └── exporters/                    # YOLOSegExporter (polygon normalized [0.0, 1.0])
-├── evaluation/                       # Đánh giá đa chiều
-│   ├── dual_domain_metrics.py        # Mask mAP + Pixel AUROC + Image AUROC + FAR
-│   └── robustness_evaluator.py       # Xuất đường cong suy giảm MVTec-AD-C ra CSV/JSON
-├── experiments/                      # Điều phối thực nghiệm
-│   ├── run_experiment.py             # Master script chạy cấu hình YAML (--dry-run, --seed)
-│   ├── ablation_matrix.py            # Tổng hợp bảng so sánh Markdown & CSV tự động
-│   └── colab_runner.ipynb            # Notebook 1-click chạy trên Google Colab GPU
-├── runs/
-│   └── verification/                 # Báo cáo thẩm định & 28 ảnh visual montages
-├── tests/                            # 34 bài kiểm thử đơn vị tự động (100% PASS)
-│   ├── test_data_engine.py
-│   ├── test_synthesizers.py
-│   ├── test_frequency.py
-│   └── test_evaluation.py
-└── tools/
-    ├── download_mvtec_categories.py  # Tải nhanh 6 class MVTec AD qua HuggingFace CDN
-    └── verify_all.py                 # Kịch bản thẩm định độc lập 10 Stage Gates
+├── configs/experiments/       # Standardized YAML configs (exp00_baseline.yaml .. exp08_full_adaptive.yaml)
+├── data_engine/
+│   ├── base.py                # Pipeline & MaterialAdaptiveRouter
+│   ├── frequency/             # Adaptive 2D-FFT notch filter & Haar 2D-DWT sub-band modulator
+│   ├── synthesizers/          # CutPaste, Canonical-Grid DRAEM Perlin, Otsu-clamped NSA Poisson
+│   ├── corruptions/           # MVTec-AD-C 4-corruption x 5-severity optical engine
+│   ├── exporters/             # Suzuki-Abe + RDP YOLO polygon exporter
+│   └── loaders/               # Strict defect-free MVTec AD / VisA loaders
+├── evaluation/                # Dual-domain evaluator (Mask mAP, Pixel/Image-AUROC, FAR) & MVTec-AD-C runner
+├── experiments/               # run_experiment.py, ablation_matrix.py, colab_runner.ipynb
+├── paper/                     # Complete IEEE LaTeX manuscript (paper.tex, sections/, figures/, paper.pdf)
+├── results/                   # Verified JSON/CSV ablation & Table VI latency summaries
+├── tools/                     # Dataset downloader, roundtrip benchmark, IEEE figure generators
+└── tests/                     # 41 automated unit & real-MVTec smoke tests
 ```
 
 ---
 
-## 6. Hướng Dẫn Cài Đặt & Chạy Nhanh
+## Citation
 
-### a. Môi Trường Local (Windows / Linux)
-Khuyến nghị sử dụng Python 3.10 hoặc 3.11 trong môi trường ảo:
-```bash
-git clone https://github.com/<your-username>/industrial-defect-segmentation.git
-cd industrial-defect-segmentation
-
-# Khởi tạo venv
-python -m venv venv
-# Windows:
-.\venv\Scripts\activate
-# Linux/macOS:
-source venv/bin/activate
-
-# Cài đặt thư viện nghiên cứu
-pip install -r requirements.txt
-pip install ultralytics pywavelets scipy scikit-learn pandas tabulate huggingface_hub
-```
-
-### b. Tải Nhanh 6 Danh Mục MVTec AD qua CDN
-Không cần tải file nén 8.5 GB của toàn bộ dataset, script tối ưu sẽ tải trực tiếp 6 danh mục mục tiêu từ mirror HuggingFace CDN:
-```bash
-python tools/download_mvtec_categories.py
-```
-*Dữ liệu sẽ được lưu gọn gàng tại `./mvtec_ad/` (chỉ tốn 1.76 GB cho 2,857 tệp).*
-
-### c. Chạy Kiểm Thử Tự Động (Unit Tests)
-Toàn bộ logic tiền xử lý, toán học tần số, thuật toán sinh lỗi và trích xuất polygon đều được kiểm định bằng `pytest`:
-```bash
-pytest tests/ -v
-# Kết quả mong đợi: 34 passed in ~3.5s
-```
-
-Để chạy thử nghiệm luồng điều phối thí nghiệm ở chế độ kiểm chứng cục bộ không cần GPU:
-```bash
-python experiments/run_experiment.py --config configs/experiments/exp00_baseline.yaml --dry-run
-python experiments/ablation_matrix.py
-```
-
-### d. Huấn Luyện Trên Google Colab (1-Click Runner)
-Để huấn luyện mô hình YOLOv11-seg với GPU T4/V100/A100:
-1. Mở notebook [experiments/colab_runner.ipynb](experiments/colab_runner.ipynb) trên Google Colab.
-2. Gắn kết Google Drive (`drive.mount('/content/drive')`) để tự động đồng bộ checkpoint weights và báo cáo.
-3. Chọn **Runtime** $\to$ **Run all**.
-   - Chạy Primary Sweep 12 thí nghiệm với **Seed 42**.
-   - Tự động chạy tiếp **Seed 1337** và **Seed 2026** cho các cấu hình nòng cốt để tính phương sai thống kê $\mu \pm \sigma$.
-   - Tự động xuất bảng tổng hợp [ablation_summary.md](results/ablation_summary.md) về Google Drive.
-
----
-
-## 7. Mở Rộng: Triển Khai C++ / TensorRT Trên Thiết Bị Biên
-
-Sau khi huấn luyện mô hình trên Google Colab, checkpoint tốt nhất `best.pt` có thể được xuất sang engine **TensorRT FP16/FP32** để chạy trực tiếp trên máy trạm công nghiệp (IPC) hoặc các thiết bị biên NVIDIA Jetson:
-
-```bash
-# 1. Xuất mô hình YOLO sang ONNX
-yolo export model=best.pt format=onnx imgsz=640
-
-# 2. Biên dịch TensorRT Engine bằng trtexec
-trtexec --onnx=best.onnx --saveEngine=best_640.engine --fp16
-
-# 3. Biên dịch ứng dụng C++17 (yêu cầu CUDA, TensorRT, OpenCV)
-cmake -S cpp/trt_seg_inference -B build && cmake --build build --config Release
-
-# 4. Thực thi suy luận thời gian thực (đạt tốc độ ~6-7ms trên GPU hiện đại)
-./build/inference best_640.engine <path_to_input_image>
-```
-
----
-
-## 8. Trích Dẫn & Bản Quyền
-
-Nếu bạn sử dụng mã nguồn hoặc kết quả từ dự án này trong nghiên cứu khoa học, vui lòng trích dẫn các công trình nền tảng:
+If you find this framework or benchmark useful in your research, please consider citing:
 
 ```bibtex
-@article{bergmann2019mvtec,
-  title={MVTec AD--A Comprehensive Real-World Dataset for Unsupervised Anomaly Detection},
-  author={Bergmann, Paul and Fauser, Michael and Sattlegger, David and Steger, Carsten},
-  journal={CVPR},
-  year={2019}
-}
-
-@inproceedings{zavrtanik2021draem,
-  title={DRAEM--A discriminatively trained reconstruction anomaly embedding model for surface anomaly detection},
-  author={Zavrtanik, Vitjan and Kristan, Matej and Sko{\v{c}}aj, Danijel},
-  booktitle={ICCV},
-  year={2021}
-}
-
-@inproceedings{schluter2022natural,
-  title={Natural synthetic anomalies for self-supervised anomaly detection and localization},
-  author={Schl{\"u}ter, Hanno M and Tan, Jeremy and Hou, Benjamin and Kainz, Bernhard},
-  booktitle={ECCV},
-  year={2022}
-}
-
-@inproceedings{li2021cutpaste,
-  title={CutPaste: Self-supervised learning for anomaly detection and defect detection},
-  author={Li, Chun-Liang and Sohn, Kihyuk and Yoon, Jinsung and Pfister, Tomas},
-  booktitle={CVPR},
-  year={2021}
+@inproceedings{anonymous2026frequency,
+  title     = {Frequency-Spatial Anomaly Synthesis for False-Alarm-Suppressed Industrial Surface Defect Segmentation},
+  author    = {Anonymous Author(s)},
+  booktitle = {Proceedings of the FJCAI Conference (Under Double-Blind Review)},
+  year      = {2026}
 }
 ```
 
-* Mã nguồn dự án phát hành theo giấy phép **MIT License**.
-* Dữ liệu MVTec AD thuộc quyền sở hữu của MVTec Software GmbH và được phân phối theo giấy phép phi thương mại CC BY-NC-SA 4.0.
+## Acknowledgements
+
+This codebase extends the open-source YOLOv11-seg industrial defect segmentation pipeline by [Sid Kudupudi](https://github.com/sidkudupudi/industrial-defect-segmentation) and builds upon the [MVTec AD](https://www.mvtec.com/company/research/datasets/mvtec-ad) benchmark. Released under the [MIT License](LICENSE).
