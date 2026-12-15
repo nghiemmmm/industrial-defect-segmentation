@@ -125,8 +125,8 @@ def run_preflight_inventory(
     Verifies all experiment YAML configs, checkpoint files, and the exact
     722-image MVTec AD test split (553 defective, 169 good).
     """
-    loader = MVTecLoader(root_dir=dataset_root, target_categories=TARGET_CATEGORIES)
-    test_samples = loader.load_split(split="test")
+    loader = MVTecLoader(root_dir=dataset_root, defect_free=True)
+    test_samples = loader.load(categories=TARGET_CATEGORIES, split="test")
 
     per_cat_counts: Dict[str, Dict[str, int]] = {}
     for cat in TARGET_CATEGORIES:
