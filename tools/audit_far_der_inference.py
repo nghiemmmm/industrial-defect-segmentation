@@ -266,7 +266,9 @@ def run_mvtec_c_inference_for_exp(
                         defect_type=sample.defect_type,
                         is_anomaly=sample.is_anomaly,
                     )
-                    corrupted_rgb = eval_pipeline.run([tmp_s])[0].image
+                    for proc in eval_pipeline.processors:
+                        tmp_s = proc.process(tmp_s)
+                    corrupted_rgb = tmp_s.image
 
                 max_conf, num_dets, area_ratio = predict_image_score(
                     model, corrupted_rgb, imgsz=imgsz, conf=conf, max_det=max_det

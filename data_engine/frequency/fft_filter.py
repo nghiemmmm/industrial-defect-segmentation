@@ -103,14 +103,21 @@ class FFTPeriodicSuppressionFilter(BaseProcessor):
         max_peaks = 100
         if len(peak_coords) > max_peaks:
             # Sort by peak magnitude descending
-            mags = [mag[py, px] for py, px in peak_coords]
+            mags = mag[peak_coords[:, 0], peak_coords[:, 1]]
             top_indices = np.argsort(mags)[-max_peaks:]
             peak_coords = peak_coords[top_indices]
 
+        # Local-window Gaussian notch (beyond 6*sigma, exp(-18) < 1.5e-8 == 0 in float32)
+        inv_2sigma2 = np.float32(1.0 / (2.0 * (self.notch_sigma ** 2)))
+        win_r = max(1, int(np.ceil(6.0 * self.notch_sigma)))
         for py, px in peak_coords:
-            d_sq = (yy - (py - cy)) ** 2 + (xx - (px - cx)) ** 2
-            # Attenuate peak with smooth Gaussian notch
-            notch_filter *= (1.0 - np.exp(-d_sq / (2.0 * (self.notch_sigma ** 2))))
+            py_i, px_i = int(py), int(px)
+            y0, y1 = max(0, py_i - win_r), min(h, py_i + win_r + 1)
+            x0, x1 = max(0, px_i - win_r), min(w, px_i + win_r + 1)
+            dy = (np.arange(y0, y1, dtype=np.float32) - py_i)[:, None]
+            dx = (np.arange(x0, x1, dtype=np.float32) - px_i)[None, :]
+            d_sq = dy * dy + dx * dx
+            notch_filter[y0:y1, x0:x1] *= (1.0 - np.exp(-d_sq * inv_2sigma2))
 
         f_filtered = fshift * notch_filter
 
