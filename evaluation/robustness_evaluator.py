@@ -21,6 +21,7 @@ from evaluation.dual_domain_metrics import (
     compute_mask_iou,
     compute_pixel_auroc,
 )
+from evaluation.far_der_metrics import compute_threshold_metrics
 
 
 class RobustnessEvaluator:
@@ -52,12 +53,14 @@ class RobustnessEvaluator:
         gt_masks: List[np.ndarray],
         corruption_type: str,
         severity: int,
-        predict_fn,  # callable(img) -> (anomaly_map, max_conf)
+        predict_fn,  # callable(img) or callable(img, category) -> (anomaly_map, max_conf)
         max_eval_size: int = 256,
+        categories: Optional[List[str]] = None,
     ) -> Dict[str, Any]:
         """
         Streams corruption one image at a time (avoiding 2GB+ RAM copies on Colab T4),
-        runs predictions, and computes degradation metrics including Mask mAP@50 & FAR@0.25.
+        runs predictions, and computes degradation metrics including Mask mAP@50,
+        FAR@0.25/0.50, DER@0.25/0.50, Recall@0.25, and F2@0.25.
         """
         pred_maps = []
         eval_gt_masks = []
@@ -65,9 +68,12 @@ class RobustnessEvaluator:
         gt_is_anomaly = []
         ious = []
 
-        for img, gt_m in zip(images, gt_masks):
+        for idx, (img, gt_m) in enumerate(zip(images, gt_masks)):
             c_img = apply_corruption(img, corruption_type, severity)
-            a_map, conf = predict_fn(c_img)
+            if categories is not None:
+                a_map, conf = predict_fn(c_img, categories[idx])
+            else:
+                a_map, conf = predict_fn(c_img)
             del c_img
 
             gt_ds = self._downsample_for_eval(np.asarray(gt_m, dtype=np.uint8), max_eval_size, is_mask=True)
@@ -78,12 +84,14 @@ class RobustnessEvaluator:
             gt_is_anomaly.append(1 if np.any(gt_ds > 0) else 0)
             ious.append(compute_mask_iou((am_ds >= 0.5).astype(np.uint8) * 255, gt_ds))
 
-        # Compute metrics under corruption (including Mask mAP@50 & FAR@0.25 for Table V)
+        # Compute metrics under corruption (including Mask mAP@50, FAR & DER)
         pixel_auroc = compute_pixel_auroc(eval_gt_masks, pred_maps, max_eval_size=max_eval_size)
         image_auroc = compute_image_auroc(gt_is_anomaly, pred_confs)
         mask_map50 = compute_mask_ap50(eval_gt_masks, pred_maps, pred_confs)
+        defect_confs = [c for c, is_anom in zip(pred_confs, gt_is_anomaly) if is_anom == 1]
         good_confs = [c for c, is_anom in zip(pred_confs, gt_is_anomaly) if is_anom == 0]
-        far_025 = compute_false_alarm_rate(good_confs, conf_threshold=0.25)
+        m025 = compute_threshold_metrics(defect_confs, good_confs, threshold=0.25)
+        m050 = compute_threshold_metrics(defect_confs, good_confs, threshold=0.50)
         mean_iou = float(np.mean(ious)) if ious else 0.0
 
         del pred_maps, eval_gt_masks
@@ -93,7 +101,12 @@ class RobustnessEvaluator:
             "corruption": corruption_type,
             "severity": severity,
             "mask_mAP50": round(mask_map50, 4),
-            "far_025": round(far_025, 4),
+            "far_025": round(m025["far"], 4),
+            "der_025": round(m025["der"], 4),
+            "recall_025": round(m025["recall"], 4),
+            "f2_025": round(m025["f2"], 4),
+            "far_050": round(m050["far"], 4),
+            "der_050": round(m050["der"], 4),
             "pixel_auroc": round(pixel_auroc, 4),
             "image_auroc": round(image_auroc, 4),
             "mean_iou": round(mean_iou, 4),
@@ -105,6 +118,7 @@ class RobustnessEvaluator:
         gt_masks: List[np.ndarray],
         predict_fn,
         experiment_id: str = "exp_baseline",
+        categories: Optional[List[str]] = None,
     ) -> pd.DataFrame:
         """
         Executes full matrix: 4 corruptions x 5 severity levels = 20 evaluation runs.
@@ -117,8 +131,11 @@ class RobustnessEvaluator:
         clean_confs = []
         gt_is_anomaly = []
         clean_ious = []
-        for img, gt_m in zip(images, gt_masks):
-            a_map, conf = predict_fn(img)
+        for idx, (img, gt_m) in enumerate(zip(images, gt_masks)):
+            if categories is not None:
+                a_map, conf = predict_fn(img, categories[idx])
+            else:
+                a_map, conf = predict_fn(img)
             gt_ds = self._downsample_for_eval(np.asarray(gt_m, dtype=np.uint8), 256, is_mask=True)
             am_ds = self._downsample_for_eval(np.asarray(a_map, dtype=np.float32), 256, is_mask=False)
             clean_maps.append(am_ds)
@@ -130,8 +147,10 @@ class RobustnessEvaluator:
         clean_p_auroc = compute_pixel_auroc(clean_gt_masks, clean_maps, max_eval_size=256)
         clean_i_auroc = compute_image_auroc(gt_is_anomaly, clean_confs)
         clean_map50 = compute_mask_ap50(clean_gt_masks, clean_maps, clean_confs)
+        clean_def_confs = [c for c, is_anom in zip(clean_confs, gt_is_anomaly) if is_anom == 1]
         clean_good_confs = [c for c, is_anom in zip(clean_confs, gt_is_anomaly) if is_anom == 0]
-        clean_far_025 = compute_false_alarm_rate(clean_good_confs, conf_threshold=0.25)
+        clean_m025 = compute_threshold_metrics(clean_def_confs, clean_good_confs, threshold=0.25)
+        clean_m050 = compute_threshold_metrics(clean_def_confs, clean_good_confs, threshold=0.50)
         clean_iou = float(np.mean(clean_ious)) if clean_ious else 0.0
         del clean_maps, clean_gt_masks
         gc.collect()
@@ -141,7 +160,12 @@ class RobustnessEvaluator:
             "corruption": "clean",
             "severity": 0,
             "mask_mAP50": round(clean_map50, 4),
-            "far_025": round(clean_far_025, 4),
+            "far_025": round(clean_m025["far"], 4),
+            "der_025": round(clean_m025["der"], 4),
+            "recall_025": round(clean_m025["recall"], 4),
+            "f2_025": round(clean_m025["f2"], 4),
+            "far_050": round(clean_m050["far"], 4),
+            "der_050": round(clean_m050["der"], 4),
             "pixel_auroc": round(clean_p_auroc, 4),
             "image_auroc": round(clean_i_auroc, 4),
             "mean_iou": round(clean_iou, 4),
@@ -155,6 +179,7 @@ class RobustnessEvaluator:
                     corruption_type=c_type,
                     severity=sev,
                     predict_fn=predict_fn,
+                    categories=categories,
                 )
                 res["experiment"] = experiment_id
                 records.append(res)

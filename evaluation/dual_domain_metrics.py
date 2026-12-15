@@ -278,9 +278,17 @@ class DualDomainEvaluator:
         pr_sp = defect_max_confs + good_max_confs
         image_auroc = compute_image_auroc(gt_sp, pr_sp)
 
-        # 3. False Alarm Rate on good parts
-        far_025 = compute_false_alarm_rate(good_max_confs, conf_threshold=0.25)
-        far_050 = compute_false_alarm_rate(good_max_confs, conf_threshold=0.50)
+        # 3. False Alarm Rate, Defect Escape Rate (DER), Recall, F1/F2 & SLA FAR@Recall
+        from evaluation.far_der_metrics import (
+            compute_far_at_recall,
+            compute_threshold_metrics,
+        )
+        m025 = compute_threshold_metrics(defect_max_confs, good_max_confs, threshold=0.25)
+        m050 = compute_threshold_metrics(defect_max_confs, good_max_confs, threshold=0.50)
+        far_025 = m025["far"]
+        far_050 = m050["far"]
+        far_90 = compute_far_at_recall(defect_max_confs, good_max_confs, target_recall=0.90)
+        far_95 = compute_far_at_recall(defect_max_confs, good_max_confs, target_recall=0.95)
 
         # 4. Mean Mask IoU on defective parts
         ious = []
@@ -305,6 +313,16 @@ class DualDomainEvaluator:
             "image_auroc": round(image_auroc, 4),
             "false_alarm_rate_025": round(far_025, 4),
             "false_alarm_rate_050": round(far_050, 4),
+            "defect_escape_rate_025": round(m025["der"], 4),
+            "defect_escape_rate_050": round(m050["der"], 4),
+            "image_recall_025": round(m025["recall"], 4),
+            "image_recall_050": round(m050["recall"], 4),
+            "image_f1_025": round(m025["f1"], 4),
+            "image_f2_025": round(m025["f2"], 4),
+            "image_f1_050": round(m050["f1"], 4),
+            "image_f2_050": round(m050["f2"], 4),
+            "far_at_90_recall": round(far_90["far"], 4),
+            "far_at_95_recall": round(far_95["far"], 4),
         }
 
     def aggregate_results(self, category_results: List[Dict[str, Any]]) -> Dict[str, Any]:
@@ -321,8 +339,17 @@ class DualDomainEvaluator:
                 "mask_mAP50", "mask_mAP50_95", "box_mAP50",
                 "mean_mask_iou", "pixel_auroc", "image_auroc",
                 "false_alarm_rate_025", "false_alarm_rate_050",
+                "defect_escape_rate_025", "defect_escape_rate_050",
+                "image_recall_025", "image_recall_050",
+                "image_f1_025", "image_f2_025",
+                "image_f1_050", "image_f2_050",
+                "far_at_90_recall", "far_at_95_recall",
             ]
-            return {k: round(float(np.mean([r[k] for r in res_list])), 4) for k in keys}
+            return {
+                k: round(float(np.mean([r[k] for r in res_list])), 4)
+                for k in keys
+                if all(k in r for r in res_list)
+            }
 
         return {
             "per_category": category_results,

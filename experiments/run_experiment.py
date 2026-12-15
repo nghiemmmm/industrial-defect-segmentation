@@ -170,11 +170,17 @@ def build_pipeline_from_config(de_cfg: Dict[str, Any]) -> Pipeline:
     return train_pipeline
 
 
-def _predict_anomaly_map(yolo_model, img_rgb: np.ndarray, imgsz: int = 640, conf: float = 0.01) -> Tuple[np.ndarray, float]:
+def _predict_anomaly_map(
+    yolo_model,
+    img_rgb: np.ndarray,
+    imgsz: int = 640,
+    conf: float = 0.001,
+    max_det: int = 300,
+) -> Tuple[np.ndarray, float]:
     """Runs YOLOv11-seg on a single RGB image and returns (continuous anomaly_map, max_conf)."""
     h, w = img_rgb.shape[:2]
     img_bgr = cv2.cvtColor(img_rgb, cv2.COLOR_RGB2BGR)
-    results = yolo_model.predict(img_bgr, imgsz=imgsz, conf=conf, verbose=False)
+    results = yolo_model.predict(img_bgr, imgsz=imgsz, conf=conf, max_det=max_det, verbose=False)
     if not results:
         return np.zeros((h, w), dtype=np.float32), 0.0
 
@@ -207,6 +213,7 @@ def run_post_train_evaluation(
     exp_id: str,
     imgsz: int = 640,
     run_robustness: bool = False,
+    eval_conf: float = 0.001,
 ) -> Dict[str, Any]:
     """
     Evaluates a trained YOLOv11-seg model on the isolated real test split:
@@ -250,7 +257,7 @@ def run_post_train_evaluation(
         defect_gt_masks, defect_pred_maps, defect_max_confs = [], [], []
         good_pred_maps, good_max_confs = [], []
         for s in cat_samples:
-            a_map, max_conf = _predict_anomaly_map(yolo_model, s.image, imgsz=imgsz)
+            a_map, max_conf = _predict_anomaly_map(yolo_model, s.image, imgsz=imgsz, conf=eval_conf)
             if s.is_anomaly:
                 defect_gt_masks.append(s.mask)
                 defect_pred_maps.append(a_map)
@@ -292,18 +299,20 @@ def run_post_train_evaluation(
         rob_eval = RobustnessEvaluator(output_dir=os.path.join(out_dir, "robustness"))
         raw_images = [s.image for s in test_samples]
         raw_masks = [s.mask for s in test_samples]
+        raw_categories = [s.category for s in test_samples]
 
-        def _predict_with_freq(corrupted_rgb: np.ndarray) -> Tuple[np.ndarray, float]:
+        def _predict_with_freq(corrupted_rgb: np.ndarray, category: str = "eval") -> Tuple[np.ndarray, float]:
             if len(eval_pipeline) > 0:
-                tmp_s = Sample(image=corrupted_rgb, category="eval", defect_type="eval", is_anomaly=False)
+                tmp_s = Sample(image=corrupted_rgb, category=category, defect_type="eval", is_anomaly=False)
                 corrupted_rgb = eval_pipeline.run([tmp_s])[0].image
-            return _predict_anomaly_map(yolo_model, corrupted_rgb, imgsz=imgsz)
+            return _predict_anomaly_map(yolo_model, corrupted_rgb, imgsz=imgsz, conf=eval_conf)
 
         rob_df = rob_eval.run_robustness_benchmark(
             images=raw_images,
             gt_masks=raw_masks,
             predict_fn=_predict_with_freq,
             experiment_id=exp_id,
+            categories=raw_categories,
         )
         # Aggregate Sev 1-3 vs Sev 4-5 tiers for Table V (Mask mAP@50 & FAR@0.25)
         tier_summary: Dict[str, Any] = {}
