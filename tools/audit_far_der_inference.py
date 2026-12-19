@@ -56,6 +56,10 @@ DEFAULT_EXPERIMENTS = [
     ("exp06_draem_fft", "configs/experiments/exp06_draem_fft.yaml"),
     ("exp07_nsa_dwt", "configs/experiments/exp07_nsa_dwt.yaml"),
     ("exp08_full_adaptive", "configs/experiments/exp08_full_adaptive.yaml"),
+    ("exp08_s_spatial_only", "configs/experiments/exp08_s_spatial_only.yaml"),
+    ("exp08_f_freq_only", "configs/experiments/exp08_f_freq_only.yaml"),
+    ("exp08_cal_spatial_freq", "configs/experiments/exp08_cal_spatial_freq.yaml"),
+    ("exp09_self_routing_enhanced", "configs/experiments/exp09_self_routing_enhanced.yaml"),
 ]
 
 TARGET_CATEGORIES = ["grid", "carpet", "tile", "screw", "pill", "bottle"]

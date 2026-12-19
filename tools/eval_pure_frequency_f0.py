@@ -68,9 +68,12 @@ def compute_pure_freq_raw_map(
     fft_hp_notch: FFTPeriodicSuppressionFilter,
     nsa_fg_helper: NSASynthesizer,
     eval_size: int = 256,
-) -> np.ndarray:
+) -> Tuple[np.ndarray, np.ndarray]:
     """
-    Computes raw non-negative frequency anomaly energy map at `eval_size x eval_size`.
+    Computes raw non-negative UNCLAMPED frequency anomaly energy map at
+    `eval_size x eval_size`, plus the Otsu foreground mask (full-ones for textures).
+    Returning the unclamped map ensures fair Pixel-AUROC comparison against YOLO
+    without the Otsu-mask background-zeroing illusion on small rigid objects.
     """
     img = image_rgb
     if eval_size and (img.shape[0] > eval_size or img.shape[1] > eval_size):
@@ -85,31 +88,53 @@ def compute_pure_freq_raw_map(
         residual = fft_hp_notch._filter_single_channel_2d(y_chan)
         energy = np.abs(residual).astype(np.float32)
         energy = cv2.GaussianBlur(energy, (0, 0), sigmaX=4.0)
-        # Exclude 4px border ring from FFT wrap-around edge effects
         b = 4
         energy[:b, :] = 0.0
         energy[-b:, :] = 0.0
         energy[:, :b] = 0.0
         energy[:, -b:] = 0.0
-        return energy
+        fg_mask = np.ones((h, w), dtype=np.uint8)
+        return energy, fg_mask
     else:
-        # Haar 2D-DWT detail energy |LH| + |HL| + |HH| clamped strictly inside Otsu foreground
+        # Haar 2D-DWT detail energy |LH| + |HL| + |HH| UNCLAMPED over the entire frame
         if HAS_PYWT:
             _, (lh, hl, hh) = pywt.dwt2(y_chan, "haar", mode="symmetric")
         else:
             _, (lh, hl, hh) = _numpy_haar_dwt2(y_chan)
         detail = (np.abs(lh) + np.abs(hl) + np.abs(hh)).astype(np.float32)
         energy = cv2.resize(detail, (w, h), interpolation=cv2.INTER_LINEAR)
-        fg = nsa_fg_helper._extract_foreground_mask(img, category)
-        # Erode foreground slightly (3px) so silhouette outer rim does not trigger false high-freq spikes
-        kernel = cv2.getStructuringElement(cv2.MORPH_ELLIPSE, (5, 5))
-        fg_inner = cv2.erode(fg.astype(np.uint8), kernel, iterations=1)
-        if np.sum(fg_inner) > 64:
-            energy = energy * fg_inner.astype(np.float32)
-        else:
-            energy = energy * fg.astype(np.float32)
         energy = cv2.GaussianBlur(energy, (0, 0), sigmaX=3.0)
-        return energy
+        fg_mask = nsa_fg_helper._extract_foreground_mask(img, category).astype(np.uint8)
+        return energy, fg_mask
+
+
+def compute_fg_only_pixel_auroc(
+    gt_masks: List[np.ndarray],
+    pred_maps: List[np.ndarray],
+    fg_masks: List[np.ndarray],
+) -> float:
+    """
+    Diagnostic Pixel-AUROC evaluated STRICTLY over foreground pixels (fg == 1),
+    measuring whether DWT separates defects from nominal object surface without
+    any inflation from easy zero-valued background pixels.
+    """
+    from evaluation.dual_domain_metrics import HAS_SKLEARN, _pure_numpy_roc_auc_score
+    if HAS_SKLEARN:
+        from sklearn.metrics import roc_auc_score
+
+    gt_chunks, pred_chunks = [], []
+    for gt_m, pr_m, fg_m in zip(gt_masks, pred_maps, fg_masks):
+        sel = (fg_m > 0)
+        if np.any(sel):
+            gt_chunks.append((gt_m[sel] > 0).astype(np.uint8))
+            pred_chunks.append(pr_m[sel].astype(np.float32))
+    if not gt_chunks:
+        return 0.5
+    gt_flat = np.concatenate(gt_chunks)
+    pr_flat = np.concatenate(pred_chunks)
+    if len(np.unique(gt_flat)) < 2:
+        return 0.5
+    return float(roc_auc_score(gt_flat, pr_flat)) if HAS_SKLEARN else _pure_numpy_roc_auc_score(gt_flat, pr_flat)
 
 
 def normalize_with_train_stats(raw_map: np.ndarray, mean_val: float, std_val: float) -> Tuple[np.ndarray, float]:
@@ -163,9 +188,9 @@ def main():
         cal_s = loader.load(categories=[cat], split="cal_good")
         test_s = loader.load(categories=[cat], split="test")
 
-        # 1. Fit nominal reference statistics strictly on `train/good` (70%)
+        # 1. Fit nominal reference statistics strictly on `train/good` (70%) — UNCLAMPED
         ref_maps = [
-            compute_pure_freq_raw_map(s.image, cat, fft_hp_notch, nsa_fg, eval_size=args.eval_size)
+            compute_pure_freq_raw_map(s.image, cat, fft_hp_notch, nsa_fg, eval_size=args.eval_size)[0]
             for s in train_s
         ]
         ref_stack = np.stack(ref_maps, axis=0)
@@ -173,9 +198,9 @@ def main():
         std_val = float(np.std(ref_stack)) + 1e-6
         train_stats[cat] = (mean_val, std_val)
 
-        # 2. Score independent 20% `cal_good`
+        # 2. Score independent 20% `cal_good` (unclamped)
         for idx, s in enumerate(cal_s):
-            rmap = compute_pure_freq_raw_map(s.image, cat, fft_hp_notch, nsa_fg, eval_size=args.eval_size)
+            rmap, _ = compute_pure_freq_raw_map(s.image, cat, fft_hp_notch, nsa_fg, eval_size=args.eval_size)
             _, score = normalize_with_train_stats(rmap, mean_val, std_val)
             cal_score_rows.append({
                 "experiment_id": "exp08_f0_pure_freq",
@@ -185,16 +210,17 @@ def main():
                 "max_conf": round(score, 6),
             })
 
-        # 3. Score isolated `test` (both defective and nominal)
-        gt_masks, pred_maps = [], []
+        # 3. Score isolated `test` (both defective and nominal) — UNCLAMPED + FG-ONLY diagnostic
+        gt_masks, pred_maps, fg_masks = [], [], []
         def_scores, good_scores = [], []
         for idx, s in enumerate(test_s):
-            rmap = compute_pure_freq_raw_map(s.image, cat, fft_hp_notch, nsa_fg, eval_size=args.eval_size)
+            rmap, fg_m = compute_pure_freq_raw_map(s.image, cat, fft_hp_notch, nsa_fg, eval_size=args.eval_size)
             pmap, score = normalize_with_train_stats(rmap, mean_val, std_val)
             gt_m = s.mask if s.mask is not None else np.zeros(s.image.shape[:2], dtype=np.uint8)
             gt_ds = cv2.resize(gt_m.astype(np.uint8), (args.eval_size, args.eval_size), interpolation=cv2.INTER_NEAREST)
             gt_masks.append(gt_ds)
             pred_maps.append(pmap)
+            fg_masks.append(fg_m)
             if s.is_anomaly:
                 def_scores.append(score)
             else:
@@ -210,14 +236,16 @@ def main():
                 "max_conf": round(score, 6),
             })
 
-        px_auroc = compute_pixel_auroc(gt_masks, pred_maps, max_eval_size=args.eval_size)
+        px_auroc_unclamped = compute_pixel_auroc(gt_masks, pred_maps, max_eval_size=args.eval_size)
+        px_auroc_fg_only = compute_fg_only_pixel_auroc(gt_masks, pred_maps, fg_masks)
         cat_sum = summarize_score_pair(def_scores, good_scores)
         per_cat_rows.append({
             "experiment_id": "exp08_f0_pure_freq",
             "category": cat,
             "subgroup": SUBGROUP_MAP[cat],
             "mask_mAP50": "N/A",
-            "pixel_auroc": round(px_auroc, 4),
+            "pixel_auroc_unclamped": round(px_auroc_unclamped, 4),
+            "pixel_auroc_fg_only": round(px_auroc_fg_only, 4),
             "image_auroc": cat_sum["image_auroc_001"],
             "det_auc": cat_sum["det_auc"],
             "far_at_90_recall": cat_sum["far_at_90_recall"],
@@ -244,7 +272,8 @@ def main():
         sub_rows.append({
             "subgroup": sg,
             "mask_mAP50": "N/A",
-            "pixel_auroc": round(float(s_df["pixel_auroc"].mean()), 4),
+            "pixel_auroc_unclamped": round(float(s_df["pixel_auroc_unclamped"].mean()), 4),
+            "pixel_auroc_fg_only": round(float(s_df["pixel_auroc_fg_only"].mean()), 4),
             "image_auroc": round(float(s_df["image_auroc"].mean()), 4),
             "det_auc": round(float(s_df["det_auc"].mean()), 4),
             "far_at_90_recall": round(float(s_df["far_at_90_recall"].mean()), 4),
@@ -253,7 +282,8 @@ def main():
     sub_rows.append({
         "subgroup": "OVERALL_MACRO_6CAT",
         "mask_mAP50": "N/A",
-        "pixel_auroc": round(float(per_cat_df["pixel_auroc"].mean()), 4),
+        "pixel_auroc_unclamped": round(float(per_cat_df["pixel_auroc_unclamped"].mean()), 4),
+        "pixel_auroc_fg_only": round(float(per_cat_df["pixel_auroc_fg_only"].mean()), 4),
         "image_auroc": round(float(per_cat_df["image_auroc"].mean()), 4),
         "det_auc": round(float(per_cat_df["det_auc"].mean()), 4),
         "far_at_90_recall": round(float(per_cat_df["far_at_90_recall"].mean()), 4),
@@ -278,7 +308,7 @@ def main():
             for sev in [1, 2, 3, 4, 5]:
                 for idx, s in enumerate(all_test):
                     c_img = apply_corruption(s.image, corr, sev)
-                    rmap = compute_pure_freq_raw_map(c_img, s.category, fft_hp_notch, nsa_fg, eval_size=args.eval_size)
+                    rmap, _ = compute_pure_freq_raw_map(c_img, s.category, fft_hp_notch, nsa_fg, eval_size=args.eval_size)
                     mean_v, std_v = train_stats[s.category]
                     _, score = normalize_with_train_stats(rmap, mean_v, std_v)
                     c_rows.append({

@@ -316,15 +316,28 @@ def run_post_train_evaluation(
             per_cat_mask_map50_95[cat] = float(val_metrics.seg.ap[idx]) if hasattr(val_metrics.seg, "ap") else overall_mask_map50_95
             per_cat_box_map50[cat] = float(val_metrics.box.ap50[idx]) if hasattr(val_metrics.box, "ap50") else overall_box_map50
 
-    # Dual-domain pixel/image AUROC & FAR evaluation
+    # Dual-domain pixel/image AUROC & FAR evaluation + per-image conf=0.001 score export
+    import pandas as pd
     evaluator = DualDomainEvaluator(target_categories=categories)
     cat_results = []
+    test_score_rows = []
     for cat in categories:
         cat_samples = [s for s in processed_test if s.category == cat]
         defect_gt_masks, defect_pred_maps, defect_max_confs = [], [], []
         good_pred_maps, good_max_confs = [], []
-        for s in cat_samples:
+        grp = "Texture" if cat.lower() in DualDomainEvaluator.TEXTURE_CATEGORIES else "Object"
+        for idx, s in enumerate(cat_samples):
             a_map, max_conf = _predict_anomaly_map(yolo_model, s.image, imgsz=imgsz, conf=eval_conf)
+            test_score_rows.append({
+                "experiment_id": exp_id,
+                "category": cat,
+                "group": grp,
+                "image_path": s.image_path or f"{cat}_{idx}",
+                "defect_type": s.defect_type,
+                "is_anomaly": int(bool(s.is_anomaly)),
+                "max_conf": round(float(max_conf), 6),
+                "eval_conf": eval_conf,
+            })
             if s.is_anomaly:
                 defect_gt_masks.append(s.mask)
                 defect_pred_maps.append(a_map)
@@ -345,6 +358,11 @@ def run_post_train_evaluation(
             mask_map50_95=per_cat_mask_map50_95.get(cat, overall_mask_map50_95),
         )
         cat_results.append(cat_res)
+
+    test_scores_df = pd.DataFrame(test_score_rows)
+    test_scores_csv = os.path.join(out_dir, f"{exp_id}_test_clean_scores.csv")
+    test_scores_df.to_csv(test_scores_csv, index=False)
+    logger.info(f"Saved per-image test scores (conf={eval_conf}) to {test_scores_csv}")
 
     summary = evaluator.aggregate_results(cat_results)
     summary["ultralytics_overall"] = {
@@ -609,6 +627,32 @@ def main():
         imgsz=imgsz,
         run_robustness=run_robustness,
     )
+
+    # Independent cal_good scoring & Zero-Leakage Conformal Calibration (when cal_ratio > 0)
+    if cal_ratio > 0.0:
+        import pandas as pd
+        cal_samples = loader.load(categories=categories, split="cal_good")
+        processed_cal = eval_pipeline.run(cal_samples) if len(eval_pipeline) > 0 else cal_samples
+        cal_rows = []
+        for idx, s in enumerate(processed_cal):
+            _, max_conf = _predict_anomaly_map(eval_model, s.image, imgsz=imgsz, conf=0.001)
+            cal_rows.append({
+                "experiment_id": exp_id,
+                "category": s.category,
+                "image_path": s.image_path or f"{s.category}_cal_{idx}",
+                "max_conf": round(float(max_conf), 6),
+                "eval_conf": 0.001,
+            })
+        cal_df = pd.DataFrame(cal_rows)
+        cal_csv = os.path.join(out_dir, f"{exp_id}_cal_good_scores.csv")
+        cal_df.to_csv(cal_csv, index=False)
+        test_df = pd.read_csv(os.path.join(out_dir, f"{exp_id}_test_clean_scores.csv"))
+        conf_res = evaluate_calibrated_operating_points(cal_df, test_df, alphas=(0.05, 0.10, 0.15))
+        conf_res["summary"].to_csv(os.path.join(out_dir, f"{exp_id}_conformal_summary.csv"), index=False)
+        conf_res["per_category"].to_csv(os.path.join(out_dir, f"{exp_id}_conformal_per_category.csv"), index=False)
+        logger.info(f"Saved independent cal_good scores & Conformal Calibration -> {cal_csv}")
+        del cal_samples, processed_cal
+
     del test_samples, eval_model
     gc.collect()
     logger.info(f"Experiment {exp_id} successfully completed!")
