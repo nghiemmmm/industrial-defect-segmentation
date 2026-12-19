@@ -98,11 +98,13 @@ class DWTSubbandFilter(BaseProcessor):
         gamma: float = 1.5,
         wavelet: str = "haar",
         use_luminance: bool = True,
+        frequency_only: bool = False,
         name: Optional[str] = None,
         **kwargs,
     ):
         super().__init__(name=name or "DWTSubbandFilter", **kwargs)
-        self.alpha = float(alpha)
+        self.frequency_only = bool(frequency_only)
+        self.alpha = 0.0 if self.frequency_only else float(alpha)
         self.gamma = float(gamma)
         self.wavelet = str(wavelet)
         self.use_luminance = bool(use_luminance)
@@ -146,8 +148,16 @@ class DWTSubbandFilter(BaseProcessor):
             y_chan = ycrcb[:, :, 0].astype(np.float32)
             y_filtered = self._filter_single_channel_2d(y_chan)
 
-            y_norm = np.clip(y_filtered, 0, 255).astype(np.uint8)
-            ycrcb[:, :, 0] = y_norm
+            if self.frequency_only or self.alpha == 0.0:
+                # Zero-mean detail-only reconstruction: shift to 128 so both negative and positive
+                # edges are preserved, and neutralize Cr=Cb=128 to prevent spatial color leakage.
+                y_norm = np.clip(128.0 + y_filtered, 0, 255).astype(np.uint8)
+                ycrcb[:, :, 0] = y_norm
+                ycrcb[:, :, 1] = 128
+                ycrcb[:, :, 2] = 128
+            else:
+                y_norm = np.clip(y_filtered, 0, 255).astype(np.uint8)
+                ycrcb[:, :, 0] = y_norm
             recon_rgb = cv2.cvtColor(ycrcb, cv2.COLOR_YCrCb2RGB)
         elif len(img.shape) == 3:
             recon_rgb = np.zeros_like(img, dtype=np.uint8)

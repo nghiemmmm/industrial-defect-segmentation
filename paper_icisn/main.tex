@@ -1,0 +1,64 @@
+% ICISN Manuscript (Springer LNCS/LNNS Template - llncs.cls v2.21)
+\documentclass[runningheads]{llncs}
+
+\usepackage[T1]{fontenc}
+\usepackage{amsmath,amssymb,amsfonts}
+\usepackage{graphicx}
+\usepackage{booktabs}
+\usepackage{multirow}
+\usepackage{url}
+\usepackage{xcolor}
+
+\begin{document}
+
+\title{Frequency-Spatial Anomaly Synthesis for False-Alarm-Suppressed Industrial Surface Defect Segmentation}
+\titlerunning{Frequency-Spatial Anomaly Synthesis for Defect Segmentation}
+
+\author{Trung-Tru Huynh\inst{1} \and
+Duc-Hao Do\inst{1} \and
+Duc-Nghiem Nguyen\inst{1} \and
+Thanh-Hung Nguyen\inst{1} \and
+Van-Dai Le\inst{1}}
+
+\authorrunning{T.-T. Huynh et al.}
+
+\institute{Faculty of Information Technology 2, Posts and Telecommunications Institute of Technology, Ho Chi Minh City, Vietnam\\
+\email{truht@ptit.edu.vn}, \email{haodd@ptithcm.edu.vn}, \email{\{n23dcat047, n23dcdk028, n23dccn144\}@student.ptithcm.edu.vn}}
+
+\maketitle
+
+\begin{abstract}
+Detecting and segmenting surface defects on industrial products is essential for automated quality control in smart manufacturing. However, genuine defective samples are exceedingly rare, creating a severe data scarcity bottleneck. Existing self-supervised spatial synthesizers are easily obscured by repetitive textures, degrade under optical blur, and trigger elevated false alarm rates (FAR) on defect-free parts. We propose a material-adaptive frequency-spatial framework for single-stage polygonal defect segmentation (YOLOv11-seg) under a strict defect-free training regime. On the frequency branch, we apply coordinate-preserving 2D Fast Fourier Transform (2D-FFT) periodic notch filtering to periodic textures and Haar 2D Discrete Wavelet Transform (2D-DWT) detail boosting to rigid objects. On the spatial branch, we combine canonical-grid multi-octave Perlin synthesis for arbitrary resolutions, foreground-clamped Poisson seamless cloning, and an explicit negative-sample invariant to curb false triggers on nominal surfaces. Evaluated across six MVTec AD categories and MVTec-AD-C corruptions, material-adaptive routing (EXP-08) achieves the highest defect-free localization accuracy (76.72\% Image-AUROC, 73.44\% Pixel-AUROC) at 1.19\% FAR@0.50, while Haar 2D-DWT lowers severe optical-blur FAR@0.25 by 21.7\% relative. Unified NVIDIA A100 profiling records 158.7 FPS (6.30 ms end-to-end) with negligible GPU frequency overhead, meeting high-speed inline inspection requirements.
+
+\keywords{Industrial defect segmentation \and Frequency domain \and Synthetic anomalies \and False alarm suppression \and 2D-FFT \and Discrete wavelet transform \and Optical robustness \and Defect-free training.}
+\end{abstract}
+
+\input{sections/introduction}
+
+\input{sections/related_work}
+
+\begin{figure}[t]
+\centering
+\includegraphics[width=\textwidth]{figures/fig1_interdomain_pipeline.png}
+\caption{Material-adaptive inter-domain pipeline (\texttt{EXP-08}) on nominal MVTec AD (\texttt{train/good}). Top (\texttt{grid}, Texture): nominal, DRAEM Perlin, 2D-FFT notch, binary mask, and polygon overlay. Bottom (\texttt{bottle}, Object): nominal, foreground-clamped NSA Poisson, Haar 2D-DWT boost, binary mask, and polygon overlay.}
+\label{fig:pipeline_architecture}
+\end{figure}
+
+\input{sections/methodology}
+
+\input{sections/experiments}
+
+\input{sections/conclusion}
+
+\begin{credits}
+\subsubsection{\discintname}
+The authors have no competing interests to declare that are relevant to the content of this article.
+
+\subsubsection{Declaration of AI-Assisted Writing.}
+During the preparation of this manuscript, the authors used Google Gemini solely to assist with English clarity, readability, and LaTeX presentation. The authors independently designed, executed, and verified all code, experiments, and scientific claims, and take full responsibility for the content of this paper.
+\end{credits}
+
+\bibliographystyle{splncs04}
+\bibliography{references}
+
+\end{document}

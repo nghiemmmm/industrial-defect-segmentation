@@ -32,6 +32,7 @@ class MVTecLoader(BaseDatasetLoader):
         good_ratio: Optional[float] = None,
         seed: int = 42,
         defect_free: bool = False,
+        cal_ratio: float = 0.0,
         **kwargs,
     ):
         super().__init__(root_dir, **kwargs)
@@ -40,6 +41,7 @@ class MVTecLoader(BaseDatasetLoader):
         self.good_ratio = good_ratio
         self.seed = seed
         self.defect_free = defect_free
+        self.cal_ratio = float(cal_ratio)
 
     def get_categories(self) -> List[str]:
         """Finds all valid category directories containing 'test' or 'ground_truth'."""
@@ -187,10 +189,20 @@ class MVTecLoader(BaseDatasetLoader):
             selected_entries = []
             if self.defect_free:
                 # Strict Defect-Free Training Regime:
-                # train/val come exclusively from train/good; test/ remains isolated until evaluation.
-                split_idx = int(len(good_train_imgs) * self.split_ratio)
-                df_train_imgs = good_train_imgs[:split_idx]
-                df_val_imgs = good_train_imgs[split_idx:]
+                # train/val(/cal_good) come exclusively from train/good; test/ remains isolated.
+                n_good = len(good_train_imgs)
+                if self.cal_ratio > 0.0:
+                    cal_count = int(round(n_good * self.cal_ratio))
+                    train_end = int(round(n_good * self.split_ratio))
+                    val_end = max(train_end, n_good - cal_count)
+                    df_train_imgs = good_train_imgs[:train_end]
+                    df_val_imgs = good_train_imgs[train_end:val_end]
+                    df_cal_imgs = good_train_imgs[val_end:]
+                else:
+                    split_idx = int(n_good * self.split_ratio)
+                    df_train_imgs = good_train_imgs[:split_idx]
+                    df_val_imgs = good_train_imgs[split_idx:]
+                    df_cal_imgs = []
 
                 if split == "train":
                     for g_path in df_train_imgs:
@@ -203,6 +215,15 @@ class MVTecLoader(BaseDatasetLoader):
                         })
                 elif split == "val":
                     for g_path in df_val_imgs:
+                        selected_entries.append({
+                            "category": cat,
+                            "defect": "good",
+                            "img_path": g_path,
+                            "mask_path": None,
+                            "is_anomaly": False
+                        })
+                elif split == "cal_good":
+                    for g_path in df_cal_imgs:
                         selected_entries.append({
                             "category": cat,
                             "defect": "good",

@@ -58,6 +58,7 @@ class FFTPeriodicSuppressionFilter(BaseProcessor):
         butterworth_cutoff: Optional[float] = None,
         butterworth_order: int = 2,
         use_luminance: bool = True,
+        output_mode: str = "filtered",
         name: Optional[str] = None,
         **kwargs,
     ):
@@ -68,6 +69,7 @@ class FFTPeriodicSuppressionFilter(BaseProcessor):
         self.butterworth_cutoff = butterworth_cutoff
         self.butterworth_order = int(butterworth_order)
         self.use_luminance = bool(use_luminance)
+        self.output_mode = str(output_mode)
 
     def _filter_single_channel_2d(self, channel_f32: np.ndarray) -> np.ndarray:
         """
@@ -121,8 +123,18 @@ class FFTPeriodicSuppressionFilter(BaseProcessor):
 
         f_filtered = fshift * notch_filter
 
-        # 5. Optional Butterworth high-pass filtering
-        if self.butterworth_cutoff is not None and self.butterworth_cutoff > 0:
+        # 5. Optional Butterworth high-pass filtering (always active in residual_highpass mode)
+        if self.output_mode == "residual_highpass":
+            cutoff = self.butterworth_cutoff if (self.butterworth_cutoff is not None and self.butterworth_cutoff > 0) else self.dc_radius_ratio
+            bw_filter = compute_butterworth_highpass(
+                (h, w),
+                cutoff_ratio=cutoff,
+                order=self.butterworth_order,
+            )
+            f_filtered = f_filtered * bw_filter
+            # Strictly zero DC bin so residual is exact zero-mean
+            f_filtered[cy, cx] = 0.0
+        elif self.butterworth_cutoff is not None and self.butterworth_cutoff > 0:
             bw_filter = compute_butterworth_highpass(
                 (h, w),
                 cutoff_ratio=self.butterworth_cutoff,
@@ -145,9 +157,17 @@ class FFTPeriodicSuppressionFilter(BaseProcessor):
             y_chan = ycrcb[:, :, 0].astype(np.float32)
             y_filtered = self._filter_single_channel_2d(y_chan)
 
-            # Preserve dynamic range while preventing clipping artifacts
-            y_norm = np.clip(y_filtered, 0, 255).astype(np.uint8)
-            ycrcb[:, :, 0] = y_norm
+            if self.output_mode == "residual_highpass":
+                # Center zero-mean high-pass residual at 128 to preserve both negative and positive edges,
+                # and neutralize Cr/Cb=128 to prevent spatial color leakage into Frequency-Only models.
+                y_norm = np.clip(128.0 + y_filtered, 0, 255).astype(np.uint8)
+                ycrcb[:, :, 0] = y_norm
+                ycrcb[:, :, 1] = 128
+                ycrcb[:, :, 2] = 128
+            else:
+                # Preserve dynamic range while preventing clipping artifacts
+                y_norm = np.clip(y_filtered, 0, 255).astype(np.uint8)
+                ycrcb[:, :, 0] = y_norm
             recon_rgb = cv2.cvtColor(ycrcb, cv2.COLOR_YCrCb2RGB)
         elif len(img.shape) == 3:
             # Independent per-channel RGB processing

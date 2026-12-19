@@ -30,11 +30,14 @@ from data_engine.base import MaterialAdaptiveRouter, Pipeline
 from data_engine.exporters.yolo_seg_exporter import YOLOSegExporter
 from data_engine.frequency.dwt_filter import DWTSubbandFilter
 from data_engine.frequency.fft_filter import FFTPeriodicSuppressionFilter
+from data_engine.frequency.spectral_router import AutoSpectralMaterialRouter
 from data_engine.loaders.mvtec_loader import MVTecLoader
 from data_engine.sample import Sample
 from data_engine.synthesizers.cutpaste_synthesizer import CutPasteSynthesizer
 from data_engine.synthesizers.draem_synthesizer import DRAEMSynthesizer
+from data_engine.synthesizers.enhanced_nsa_synthesizer import EnhancedNSASynthesizer
 from data_engine.synthesizers.nsa_synthesizer import NSASynthesizer
+from evaluation.conformal_calibration import evaluate_calibrated_operating_points
 from evaluation.dual_domain_metrics import (
     DualDomainEvaluator,
     compute_false_alarm_rate,
@@ -115,6 +118,33 @@ def build_pipelines_from_config(
                 texture_categories=synth_cfg.get("texture_categories"),
                 name="MaterialAdaptiveSynthesizer",
             ))
+        elif stype == "auto_spectral_adaptive":
+            tex_cfg = synth_cfg.get("texture", {})
+            obj_cfg = synth_cfg.get("object", {})
+            tex_proc = DRAEMSynthesizer(
+                perlin_threshold=tex_cfg.get("perlin_threshold", 0.45),
+                beta_range=tuple(tex_cfg.get("beta_range", [0.2, 0.8])),
+                anomaly_prob=float(tex_cfg.get("anomaly_prob", anomaly_prob)),
+                seed=seed,
+            )
+            obj_mode_probs = tuple(obj_cfg.get("mode_probs", [0.45, 0.35, 0.20]))
+            obj_proc = EnhancedNSASynthesizer(
+                width_ratio_range=tuple(obj_cfg.get("width_ratio_range", [0.05, 0.22])),
+                height_ratio_range=tuple(obj_cfg.get("height_ratio_range", [0.05, 0.22])),
+                mode_probs=obj_mode_probs,
+                anomaly_prob=float(obj_cfg.get("anomaly_prob", anomaly_prob)),
+                seed=seed,
+            )
+            router_cfg = synth_cfg.get("router", {})
+            train_pipeline.add(AutoSpectralMaterialRouter(
+                periodic_texture_processor=tex_proc,
+                stochastic_texture_processor=tex_proc,
+                object_processor=obj_proc,
+                contrast_threshold=float(router_cfg.get("contrast_threshold", 4.0)),
+                border_touch_threshold=float(router_cfg.get("border_touch_threshold", 0.55)),
+                per_threshold=float(router_cfg.get("per_threshold", 0.35)),
+                name="AutoSpectralSynthesizer",
+            ))
 
     # 2. Frequency Filter (Group B) -> applied identically to train AND eval/test
     freq_cfg = de_cfg.get("frequency_filter")
@@ -141,11 +171,13 @@ def build_pipelines_from_config(
             fft_params = dict(
                 tau=tex_fcfg.get("tau", 3.5),
                 notch_sigma=tex_fcfg.get("notch_sigma", 3.5),
+                output_mode=tex_fcfg.get("output_mode", "filtered"),
             )
             dwt_params = dict(
                 alpha=obj_fcfg.get("alpha", 0.5),
                 gamma=obj_fcfg.get("gamma", 1.6),
                 wavelet=obj_fcfg.get("wavelet", "haar"),
+                frequency_only=bool(obj_fcfg.get("frequency_only", False)),
             )
             tex_cats = freq_cfg.get("texture_categories")
             train_pipeline.add(MaterialAdaptiveRouter(
@@ -159,6 +191,41 @@ def build_pipelines_from_config(
                 object_processor=DWTSubbandFilter(**dwt_params),
                 texture_categories=tex_cats,
                 name="MaterialAdaptiveFrequencyFilter",
+            ))
+        elif ftype == "auto_spectral_adaptive":
+            tex_fcfg = freq_cfg.get("texture", {})
+            obj_fcfg = freq_cfg.get("object", {})
+            router_cfg = freq_cfg.get("router", {})
+            fft_params = dict(
+                tau=tex_fcfg.get("tau", 3.5),
+                notch_sigma=tex_fcfg.get("notch_sigma", 3.5),
+                output_mode=tex_fcfg.get("output_mode", "filtered"),
+            )
+            dwt_params = dict(
+                alpha=obj_fcfg.get("alpha", 0.5),
+                gamma=obj_fcfg.get("gamma", 1.6),
+                wavelet=obj_fcfg.get("wavelet", "haar"),
+                frequency_only=bool(obj_fcfg.get("frequency_only", False)),
+            )
+            r_kwargs = dict(
+                contrast_threshold=float(router_cfg.get("contrast_threshold", 4.0)),
+                border_touch_threshold=float(router_cfg.get("border_touch_threshold", 0.55)),
+                per_threshold=float(router_cfg.get("per_threshold", 0.35)),
+            )
+            # Stage-2 Physical Gating: 2D-FFT ONLY for Periodic Texture; Identity (None) for Stochastic Texture!
+            train_pipeline.add(AutoSpectralMaterialRouter(
+                periodic_texture_processor=FFTPeriodicSuppressionFilter(**fft_params),
+                stochastic_texture_processor=None,
+                object_processor=DWTSubbandFilter(**dwt_params),
+                name="AutoSpectralFrequencyFilter",
+                **r_kwargs,
+            ))
+            eval_pipeline.add(AutoSpectralMaterialRouter(
+                periodic_texture_processor=FFTPeriodicSuppressionFilter(**fft_params),
+                stochastic_texture_processor=None,
+                object_processor=DWTSubbandFilter(**dwt_params),
+                name="AutoSpectralFrequencyFilter",
+                **r_kwargs,
             ))
 
     return train_pipeline, eval_pipeline
@@ -431,7 +498,8 @@ def main():
 
     # Real Run on GPU (Strict Defect-Free Training Regime by default)
     defect_free_mode = bool(ds_cfg.get("defect_free", True))
-    logger.info(f"Preparing dataset in {processed_dir} (defect_free={defect_free_mode})...")
+    cal_ratio = float(ds_cfg.get("cal_ratio", 0.0))
+    logger.info(f"Preparing dataset in {processed_dir} (defect_free={defect_free_mode}, cal_ratio={cal_ratio})...")
     loader = MVTecLoader(
         root_dir=raw_root,
         split_ratio=ds_cfg.get("split_ratio", 0.85),
@@ -439,7 +507,23 @@ def main():
         good_ratio=ds_cfg.get("good_ratio", 0.15),
         seed=active_seed,
         defect_free=defect_free_mode,
+        cal_ratio=cal_ratio,
     )
+
+    # Fit any AutoSpectralMaterialRouter strictly on `train/good` reference samples
+    auto_routers = [
+        p for p in (list(train_pipeline.processors) + list(eval_pipeline.processors))
+        if isinstance(p, AutoSpectralMaterialRouter)
+    ]
+    if auto_routers:
+        ref_samples = []
+        for cat in categories:
+            ref_samples.extend(loader.load(categories=[cat], split="train")[:30])
+        for router in auto_routers:
+            route_report = router.fit(ref_samples, max_per_category=30)
+            logger.info(f"Fitted {router.name}: { {k: v['route'] for k, v in route_report.items()} }")
+        del ref_samples
+        gc.collect()
 
     from ultralytics import YOLO
     model_cfg = cfg.get("model", {})

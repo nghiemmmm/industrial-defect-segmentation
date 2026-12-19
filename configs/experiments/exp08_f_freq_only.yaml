@@ -1,0 +1,47 @@
+experiment_id: "exp08_f_freq_only"
+description: "Phase 2 Ablation (Frequency-Only Input to YOLO): Texture=FFT High-Pass+Notch Residual (128-centered, neutral chroma), Object=Haar DWT alpha=0 (128-centered, neutral chroma), fair 70/10/20 split"
+
+dataset:
+  name: "mvtec"
+  root_dir: "./mvtec_ad"
+  target_categories: ["grid", "carpet", "tile", "screw", "pill", "bottle"]
+  defect_free: true
+  split_ratio: 0.70
+  cal_ratio: 0.20
+  good_ratio: 0.15
+  seed: 42
+
+data_engine:
+  synthesizer:
+    type: "material_adaptive"
+    anomaly_prob: 0.85
+    texture_categories: ["grid", "carpet", "tile"]
+    texture:
+      perlin_threshold: 0.45
+      beta_range: [0.2, 0.8]
+    object:
+      width_ratio_range: [0.05, 0.22]
+      height_ratio_range: [0.05, 0.22]
+  frequency_filter:
+    type: "material_adaptive"
+    texture_categories: ["grid", "carpet", "tile"]
+    texture:
+      tau: 3.5
+      notch_sigma: 3.5
+      output_mode: "residual_highpass"
+    object:
+      alpha: 0.0
+      gamma: 1.6
+      wavelet: "haar"
+      frequency_only: true
+
+model:
+  weights: "yolo11l-seg.pt"
+  imgsz: 640
+  epochs: 100
+  batch: 16
+  device: "auto"
+
+evaluation:
+  dual_domain: true
+  robustness_benchmark: false

@@ -70,19 +70,50 @@ EXP_LABELS = {
 
 CATEGORY_ORDER = ["grid", "carpet", "tile", "screw", "pill", "bottle"]
 
+SUBGROUP_MAP = {
+    "grid": "Periodic Texture",
+    "carpet": "Stochastic Texture",
+    "tile": "Stochastic Texture",
+    "screw": "Rigid Object",
+    "pill": "Rigid Object",
+    "bottle": "Rigid Object",
+}
 
-def _load_legacy_map50(legacy_results_dir: str, exp_id: str) -> Optional[float]:
-    """Reads Mask mAP@50 from existing `results/experiments/{exp_id}/summary.json` if present."""
+
+def _load_legacy_seg_metrics(legacy_results_dir: str, exp_id: str) -> Dict[str, Optional[float]]:
+    """
+    Reads `mask_mAP50` and `pixel_auroc` from `results/experiments/{exp_id}/summary.json`,
+    with fallback to `results/ablation_summary.csv` so segmentation metrics are never None.
+    """
+    out: Dict[str, Optional[float]] = {"mask_mAP50": None, "pixel_auroc": None}
     path = os.path.join(legacy_results_dir, exp_id, "summary.json")
-    if not os.path.isfile(path):
-        return None
-    try:
-        with open(path, "r", encoding="utf-8") as f:
-            data = json.load(f)
-        val = data.get("overall_mean", {}).get("mask_mAP50")
-        return float(val) if val is not None else None
-    except Exception:
-        return None
+    if os.path.isfile(path):
+        try:
+            with open(path, "r", encoding="utf-8") as f:
+                data = json.load(f)
+            ov = data.get("overall_mean", {})
+            if ov.get("mask_mAP50") is not None:
+                out["mask_mAP50"] = round(float(ov["mask_mAP50"]), 4)
+            if ov.get("pixel_auroc") is not None:
+                out["pixel_auroc"] = round(float(ov["pixel_auroc"]), 4)
+            return out
+        except Exception:
+            pass
+
+    # Fallback to results/ablation_summary.csv
+    csv_fallback = os.path.join(os.path.dirname(os.path.abspath(legacy_results_dir)), "ablation_summary.csv")
+    if not os.path.isfile(csv_fallback):
+        csv_fallback = os.path.join(PROJECT_ROOT, "results", "ablation_summary.csv")
+    if os.path.isfile(csv_fallback):
+        try:
+            ab_df = pd.read_csv(csv_fallback)
+            sub = ab_df[ab_df["Experiment"] == exp_id]
+            if not sub.empty:
+                out["mask_mAP50"] = round(float(sub["Mask_mAP50"].iloc[0]), 4)
+                out["pixel_auroc"] = round(float(sub["Pixel_AUROC"].iloc[0]), 4)
+        except Exception:
+            pass
+    return out
 
 
 def _df_to_markdown(df: pd.DataFrame) -> str:
@@ -127,13 +158,20 @@ def analyze_clean_scores(
 
     for exp_id in ordered_exps:
         df = exp_dfs[exp_id]
-        legacy_map50 = _load_legacy_map50(legacy_results_dir, exp_id)
+        seg_metrics = _load_legacy_seg_metrics(legacy_results_dir, exp_id)
+        legacy_map50 = seg_metrics["mask_mAP50"]
+        legacy_px_auroc = seg_metrics["pixel_auroc"]
 
         # 1. Pooled (all 722 images combined)
         def_scores = df.loc[df["is_anomaly"] == 1, "max_conf"].to_numpy(dtype=np.float64)
         good_scores = df.loc[df["is_anomaly"] == 0, "max_conf"].to_numpy(dtype=np.float64)
         pooled_summary = summarize_score_pair(def_scores, good_scores)
-        pooled_row = {"experiment_id": exp_id, "mask_mAP50": legacy_map50, **pooled_summary}
+        pooled_row = {
+            "experiment_id": exp_id,
+            "mask_mAP50": legacy_map50,
+            "pixel_auroc": legacy_px_auroc,
+            **pooled_summary,
+        }
         pooled_rows.append(pooled_row)
 
         curves_by_exp[exp_id] = compute_operating_curve(def_scores, good_scores, num_thresholds=99)
@@ -147,7 +185,13 @@ def analyze_clean_scores(
             c_good = sub.loc[sub["is_anomaly"] == 0, "max_conf"].to_numpy(dtype=np.float64)
             cs = summarize_score_pair(c_def, c_good)
             grp = str(sub["group"].iloc[0]) if "group" in sub.columns else "Unknown"
-            row = {"experiment_id": exp_id, "category": cat, "group": grp, **cs}
+            row = {
+                "experiment_id": exp_id,
+                "category": cat,
+                "group": grp,
+                "subgroup": SUBGROUP_MAP.get(cat, grp),
+                **cs,
+            }
             per_cat_rows.append(row)
             cat_summaries.append(cs)
 
@@ -165,6 +209,7 @@ def analyze_clean_scores(
         macro_row: Dict[str, Any] = {
             "experiment_id": exp_id,
             "mask_mAP50": legacy_map50,
+            "pixel_auroc": legacy_px_auroc,
             "num_categories": len(cat_summaries),
         }
         for k in numeric_keys:
@@ -425,7 +470,7 @@ def write_diagnostic_report(
     ]
 
     macro_cols = [
-        "experiment_id", "mask_mAP50", "image_auroc_001", "image_auroc_01", "image_auroc_delta",
+        "experiment_id", "mask_mAP50", "pixel_auroc", "image_auroc_001", "image_auroc_01", "image_auroc_delta",
         "far_025", "der_025", "f1_025", "f2_025",
         "far_050", "der_050", "f2_050",
         "far_at_90_recall", "far_at_95_recall", "det_auc",
@@ -438,7 +483,7 @@ def write_diagnostic_report(
     ])
 
     pooled_cols = [
-        "experiment_id", "mask_mAP50", "image_auroc_001", "image_auroc_01",
+        "experiment_id", "mask_mAP50", "pixel_auroc", "image_auroc_001", "image_auroc_01",
         "far_025", "der_025", "f2_025", "far_050", "der_050", "f2_050",
         "far_at_90_recall", "far_at_95_recall", "zero_score_defect_ratio",
         "cost_ratio_5_tau", "cost_ratio_5_far", "cost_ratio_5_der",

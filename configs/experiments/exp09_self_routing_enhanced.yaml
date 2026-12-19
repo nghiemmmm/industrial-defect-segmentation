@@ -1,0 +1,52 @@
+experiment_id: "exp09_self_routing_enhanced"
+description: "Phase 2 Proposed ICISN System: 2-Stage Auto Spectral Router (FFT only for Periodic Texture; Identity for Stochastic Texture; DWT for Object) + EnhancedNSA (Poisson+Chromatic+MicroScar), fair 70/10/20 split"
+
+dataset:
+  name: "mvtec"
+  root_dir: "./mvtec_ad"
+  target_categories: ["grid", "carpet", "tile", "screw", "pill", "bottle"]
+  defect_free: true
+  split_ratio: 0.70
+  cal_ratio: 0.20
+  good_ratio: 0.15
+  seed: 42
+
+data_engine:
+  synthesizer:
+    type: "auto_spectral_adaptive"
+    anomaly_prob: 0.85
+    router:
+      contrast_threshold: 4.0
+      border_touch_threshold: 0.55
+      per_threshold: 0.62
+    texture:
+      perlin_threshold: 0.45
+      beta_range: [0.2, 0.8]
+    object:
+      width_ratio_range: [0.05, 0.22]
+      height_ratio_range: [0.05, 0.22]
+      mode_probs: [0.45, 0.35, 0.20]
+  frequency_filter:
+    type: "auto_spectral_adaptive"
+    router:
+      contrast_threshold: 4.0
+      border_touch_threshold: 0.55
+      per_threshold: 0.62
+    texture:
+      tau: 3.5
+      notch_sigma: 3.5
+    object:
+      alpha: 0.5
+      gamma: 1.6
+      wavelet: "haar"
+
+model:
+  weights: "yolo11l-seg.pt"
+  imgsz: 640
+  epochs: 100
+  batch: 16
+  device: "auto"
+
+evaluation:
+  dual_domain: true
+  robustness_benchmark: false
